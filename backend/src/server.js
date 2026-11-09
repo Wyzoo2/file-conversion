@@ -18,8 +18,9 @@ const express = require("express");
 const mime = require("mime-types");
 const { createBudgetedUpload } = require("./core/upload-budget.js");
 const {
-  resolveHost, isLoopbackHost, resolveAuthToken, resolveCorsOrigins, allowsAnyCorsOrigin,
-  allowsInsecureRemote, servesFrontend, acquireInstanceLock, releaseInstanceLock, defaultLockPath
+  resolveHost, lanMode, isLoopbackHost, resolveAuthToken, resolveCorsOrigins, allowsAnyCorsOrigin,
+  allowsInsecureRemote, servesFrontend, localAccessUrls,
+  acquireInstanceLock, releaseInstanceLock, defaultLockPath
 } = require("./core/instance.js");
 const ownedTasks = require("./core/owned-tasks.js");
 const { createProgressHttpLifecycle, reportConversionProgress } = require("./core/conversion-progress.js");
@@ -553,6 +554,18 @@ app.use((req, res, next) => {
   res.status(503).type("html").send(missingFrontendPage());
 });
 if (SERVE_FRONTEND) app.use(express.static(FRONTEND_DIST));
+
+// 默认是纯 API：直接打开后端端口时给出前端的启动方式，避免看到空白 404。
+if (!SERVE_FRONTEND) {
+  app.get("/", (_req, res) => {
+    res.json({
+      service: "file-conversion API",
+      message: "前端未由本进程托管（前后端分离模式）。开发时运行 npm --prefix frontend run dev；生产时托管 frontend/dist。",
+      capabilities: "/api/capabilities"
+    });
+  });
+}
+
 app.use(express.json());
 // 静态资源（页面与图片）保持公开；其后所有 API / 下载 / 预览在配置令牌后都需要鉴权。
 app.use(requireAuthToken);
@@ -1204,13 +1217,16 @@ async function startServer(port = DEFAULT_PORT, options = {}) {
       const address = server.address();
       const actualPort = typeof address === "object" && address ? address.port : port;
       const shownHost = isLoopbackHost(host) ? "127.0.0.1" : host;
-      logger.info(`Server listening on http://${shownHost}:${actualPort}`);
+      // 监听 0.0.0.0 时列出局域网地址，方便直接发给同事。
+      const lanUrls = host === "0.0.0.0" || host === "::" ? localAccessUrls(actualPort) : [];
+      logger.info(`Server listening on http://${shownHost}:${actualPort}${lanUrls.length ? ` (LAN: ${lanUrls.join(", ")})` : ""}`);
       resolve({
         server,
         port: actualPort,
         host,
         lockPath,
         url: `http://${shownHost}:${actualPort}`,
+        lanUrls,
         shutdown: createShutdown({ server, lockPath })
       });
     });
@@ -1223,9 +1239,19 @@ async function startServer(port = DEFAULT_PORT, options = {}) {
 }
 
 if (require.main === module) {
-  startServer().then(({ url, shutdown }) => {
-    console.log(`Format converter running at ${url}`);
-    if (!isLoopbackHost(resolveHost())) console.log("提示：正在对非回环地址提供服务，已启用访问令牌。");
+  startServer().then(({ url, lanUrls, shutdown }) => {
+    console.log(`API ready at ${url}`);
+    if (!SERVE_FRONTEND) {
+      console.log("Frontend is separate. In another terminal run:");
+      console.log("  npm --prefix frontend run dev");
+    }
+    if (lanUrls?.length) {
+      console.log("LAN access (same network):");
+      for (const item of lanUrls) console.log(`  ${item}`);
+      if (!resolveAuthToken()) {
+        console.log("No FLYINGMOUSE_AUTH_TOKEN set: anyone on this network can use it.");
+      }
+    }
     for (const signal of ["SIGINT", "SIGTERM"]) {
       process.on(signal, () => {
         shutdown(signal).finally(() => process.exit(0));

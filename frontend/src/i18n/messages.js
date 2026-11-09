@@ -2,7 +2,7 @@ export const messages = {
   "zh-CN": {
     "workspace.aria": "文件转换工作台",
     "brand.title": "鼠鼠帮你把文件转成需要的格式",
-    "brand.usage": "作者：牢蜂（LaoFeng） · 仅供个人免费使用，禁止商业售卖/转卖/套壳 · 仅支持普通音乐格式转换，不支持其他音乐平台的加密特殊格式 · 请支持正版音乐",
+    "brand.usage": "仅支持普通音乐格式转换，不支持其他音乐平台的加密特殊格式 · 请支持正版音乐",
     "language.label": "语言",
     "health.checking": "正在检测转换引擎",
     "health.failed": "检测失败",

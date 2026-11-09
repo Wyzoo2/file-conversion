@@ -10,7 +10,15 @@ const path = require("node:path");
 const LOOPBACK = new Set(["127.0.0.1", "::1", "localhost"]);
 
 function resolveHost() {
-  return String(process.env.FLYINGMOUSE_HOST || "127.0.0.1").trim() || "127.0.0.1";
+  const explicit = String(process.env.FLYINGMOUSE_HOST || "").trim();
+  if (explicit) return explicit;
+  // 内网模式：监听所有网卡，同事可用 http://<你的IP>:<端口> 直接打开页面。
+  return lanMode() ? "0.0.0.0" : "127.0.0.1";
+}
+
+// 一条变量打开内网访问：监听 0.0.0.0 + 允许无令牌（局域网互信场景）。
+function lanMode() {
+  return /^(1|true|yes)$/i.test(String(process.env.FLYINGMOUSE_LAN || ""));
 }
 
 function isLoopbackHost(host) {
@@ -43,12 +51,27 @@ function allowsAnyCorsOrigin(origins = resolveCorsOrigins()) {
 
 // 显式声明可以不带令牌对外提供服务（内网/已由反向代理鉴权时使用）。
 function allowsInsecureRemote() {
-  return /^(1|true|yes)$/i.test(String(process.env.FLYINGMOUSE_ALLOW_INSECURE_REMOTE || ""));
+  return lanMode() || /^(1|true|yes)$/i.test(String(process.env.FLYINGMOUSE_ALLOW_INSECURE_REMOTE || ""));
 }
 
-// 是否由本进程直接托管前端静态文件；纯 API 部署可设为 0。
+// 启动时列出本机可被同事访问的地址。
+function localAccessUrls(port) {
+  const addresses = [];
+  const interfaces = os.networkInterfaces();
+  for (const list of Object.values(interfaces)) {
+    for (const item of list || []) {
+      if (item.family !== "IPv4" || item.internal) continue;
+      addresses.push(`http://${item.address}:${port}`);
+    }
+  }
+  return addresses;
+}
+
+// 是否由本进程直接托管前端静态文件。
+// 前后端分离是默认形态：后端只提供 API，前端交给 Vite（开发）或静态服务器（生产）。
+// 需要单进程托管时显式设置 FLYINGMOUSE_SERVE_FRONTEND=1。
 function servesFrontend() {
-  return !/^(0|false|no)$/i.test(String(process.env.FLYINGMOUSE_SERVE_FRONTEND || "1"));
+  return /^(1|true|yes)$/i.test(String(process.env.FLYINGMOUSE_SERVE_FRONTEND || ""));
 }
 
 function defaultLockPath() {
@@ -121,12 +144,14 @@ function readInstanceLock({ lockPath = defaultLockPath() } = {}) {
 module.exports = {
   LOOPBACK,
   resolveHost,
+  lanMode,
   isLoopbackHost,
   resolveAuthToken,
   resolveCorsOrigins,
   allowsAnyCorsOrigin,
   allowsInsecureRemote,
   servesFrontend,
+  localAccessUrls,
   defaultLockPath,
   processAlive,
   acquireInstanceLock,

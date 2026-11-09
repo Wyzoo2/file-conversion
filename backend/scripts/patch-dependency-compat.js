@@ -1,12 +1,7 @@
 "use strict";
 
-// 作者：牢蜂（LaoFeng）。仅供个人免费使用，禁止商业售卖/转卖/套壳。
-// These reviewed consumer adaptations preserve upstream package metadata and
-// keep the security implementations in the official upgraded dependencies.
-//
-// 网页版说明：本后端只安装运行时依赖，上游仓库中仅供 electron-builder 工具链
-// 使用的 temp/rimraf 补丁不适用于此环境，因此规则集为三份 ExcelJS 补丁。
-// 上游 temp 补丁原文仍保留在上游仓库 third-party/dependency-patches/。
+// 本后端只安装运行时依赖：打包工具链专用的 temp/rimraf 补丁不适用于此环境，
+// 因此规则集为三份 ExcelJS 补丁，逐份按 SHA-256 校验后才写入。
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");

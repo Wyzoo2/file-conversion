@@ -82,6 +82,24 @@ function authHeaders(extra = {}) {
   return authToken ? { ...extra, Authorization: `Bearer ${authToken}` } : extra;
 }
 
+// crypto.randomUUID 只在安全上下文（HTTPS / localhost）可用；
+// 内网通过 http://192.168.x.x 打开时它是 undefined，这里用 getRandomValues 兜底。
+function randomId() {
+  const webCrypto = globalThis.crypto;
+  if (typeof webCrypto?.randomUUID === "function") return webCrypto.randomUUID();
+  if (typeof webCrypto?.getRandomValues === "function") {
+    const bytes = webCrypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+  // 极端兜底：仅用于本地进度关联，不参与任何安全判断。
+  const stamp = Date.now().toString(16).padStart(12, "0");
+  const tail = Math.random().toString(16).slice(2, 14).padEnd(12, "0");
+  return `${stamp.slice(0, 8)}-${stamp.slice(8, 12)}-4${tail.slice(0, 3)}-a${tail.slice(3, 6)}-${tail.slice(6, 18).padEnd(12, "0")}`;
+}
+
 export async function parseResponse(response) {
   const text = await response.text();
   if (!text) return {};
@@ -132,7 +150,7 @@ export async function fetchTargets(extension) {
  * POST 请求由自己持有结果；轮询只描述当前阶段，绝不结束或改写请求。
  */
 export async function postWithProgress(url, form, { onSnapshot, onStart } = {}) {
-  const id = crypto.randomUUID();
+  const id = randomId();
   const controller = new AbortController();
   let closed = false;
   let timer = null;

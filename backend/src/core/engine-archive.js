@@ -62,9 +62,10 @@ function ensureEngines({ force = false, projectRoot = PROJECT_ROOT } = {}) {
   const startedAt = Date.now();
   const sizeMb = (fs.statSync(archive).size / 1024 ** 2).toFixed(0);
   // logger.info 只进日志文件；首次启动时用户需要立刻看到反馈，这里同时写到 stdout。
-  const banner = `[engines] 正在解压转换引擎 ${path.basename(archive)}（${sizeMb} MB），约 3.3 GB，请勿关闭窗口...`;
+  // 控制台用 ASCII，避免 Windows 非 UTF-8 代码页下中文乱码。
+  const banner = `[engines] extracting ${path.basename(archive)} (${sizeMb} MB) -> engines/, please wait...`;
   console.log(banner);
-  logger.info(banner.replace(/^\[engines\] /, ""));
+  logger.info(`首次启动：正在解压转换引擎 ${path.basename(archive)}（${sizeMb} MB），约需 1-2 分钟`);
 
   // 直接解压到目标目录：Windows 上对大目录做 rename 常被实时扫描占用（EPERM），
   // 因此失败时整目录回滚，下次启动重新解压，而不是留下半成品。
@@ -81,13 +82,13 @@ function ensureEngines({ force = false, projectRoot = PROJECT_ROOT } = {}) {
     }
 
     const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
-    console.log(`[engines] 解压完成（${seconds} 秒），${REQUIRED_FILES.length} 项关键文件检查通过`);
+    console.log(`[engines] extracted in ${seconds}s, ${REQUIRED_FILES.length} key files verified`);
     logger.info(`引擎解压完成：${REQUIRED_FILES.length} 项检查通过，用时 ${seconds} 秒`);
     writeMarker(archive, marker);
     return { state: "extracted", detail: `${seconds}s` };
   } catch (error) {
     fs.rmSync(enginesDir, { recursive: true, force: true });
-    console.error(`[engines] 解压失败：${error.message}`);
+    console.error(`[engines] extraction failed: ${error.message}`);
     logger.error(`引擎解压失败：${error.message}；可手动解压 ${archive} 到项目根目录`, error);
     return { state: "failed", detail: error.message };
   }

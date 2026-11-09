@@ -461,7 +461,7 @@ async function convertInlineImagePdfToDocx({ inputPath, outputPath, pages, optio
     }
     if(!imageCount) return null;
     throwIfCanceled(options.signal);
-    const data=await Packer.toBuffer(new Document({creator:'牢蜂',description:'含词条图片、页边标注或复杂横线的整行保留为图片，其余原生正文可编辑。',sections}));
+    const data=await Packer.toBuffer(new Document({creator:'file',description:'含词条图片、页边标注或复杂横线的整行保留为图片，其余原生正文可编辑。',sections}));
     throwIfCanceled(options.signal);
     // Caller supplies an unpublished attempt path and performs package/text
     // coverage validation before its atomic rename. Never overwrite a target.

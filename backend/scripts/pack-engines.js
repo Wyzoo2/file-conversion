@@ -6,9 +6,6 @@
 //   npm --prefix backend run pack:engines
 //   npm --prefix backend run pack:engines -- --force
 //   node backend/scripts/pack-engines.js --source <dir> --dest <zip>
-//
-// 归档内顶层保留 engines/，服务首次启动会直接解压到项目根。
-// 作者：牢蜂（LaoFeng）。仅供个人免费使用，禁止商业售卖/转卖/套壳。
 
 const fs = require("node:fs");
 const path = require("node:path");

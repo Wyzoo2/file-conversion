@@ -4,28 +4,52 @@
 
 ## 快速开始
 
+> 首次从 git 克隆、需要完整步骤（含引擎包放置与验证）见 **[START.md](START.md)**。
+
+**所有命令都在项目根目录执行**（`E:\code\file-conversion`），前后端分开启动，两个终端：
+
 ```powershell
-# 1) 后端依赖（postinstall 自动应用 3 份 ExcelJS 补丁）
-npm --prefix backend ci
+# 首次：安装前后端依赖
+npm run install:all
 
-# 2) 前端构建产物（不入库，必须自己构建）
-npm --prefix frontend ci
-npm --prefix frontend run build
+# 终端 1：后端 API
+npm start
+# → API ready at http://127.0.0.1:5177
 
-# 3) 启动（首次启动自动解压 engines.zip 到 engines/）
-node backend/src/server.js
-
-# 指定端口
-$env:PORT=8080; node backend/src/server.js
+# 终端 2：前端（Vite）
+npm run dev
+# → ➜  Local:   http://localhost:5173/
+#   ➜  Network: http://192.168.1.10:5173/
 ```
 
-浏览器打开 **http://127.0.0.1:5177**（`PORT` 环境变量可覆盖）。
+打开 Vite 打印的 **Network** 地址即可；同一个网络里的同事也用它。
 
 要求 **Node.js ≥ 22.13.0**。
 
-> 首次启动若 `engines/` 不存在，服务会先把项目根的 `engines.zip` 解压到 `engines/`
-> （约 3.3 GB，实测 85 秒），完成后继续启动。
-> 缺少 `frontend/dist` 时后端仍能启动、`/api/*` 正常，但首页返回 503 并显示构建命令。
+| 命令 | 作用 |
+| --- | --- |
+| `npm run install:all` | 安装后端 + 前端依赖（后端会自动应用 3 份 ExcelJS 补丁） |
+| `npm start` | 启动后端 API（默认 `127.0.0.1:5177`） |
+| `npm run dev` | 启动前端 Vite（打印 Local / Network 地址） |
+| `npm run build` | 构建前端到 `frontend/dist` |
+| `npm test` | 运行后端测试（29 项） |
+| `npm run pack:engines` | 重新打包 `engines.zip` |
+
+也可以进入子目录后使用简化写法：`cd backend; npm ci; node src/server.js`，或 `cd frontend; npm ci; npm run dev`。
+
+其它要点：
+
+- Vite 已把 `/api`、`/downloads`、`/previews` 代理到 `http://127.0.0.1:5177`，因此**后端不需要暴露到局域网**
+- 换后端地址：`$env:VITE_BACKEND="http://192.168.1.10:5177"` 后再 `npm run dev`
+- 首次启动若没有 `engines/`，会先解压项目根的 `engines.zip`（约 85 秒）
+
+### 生产构建
+
+```powershell
+npm run build    # 产物在 frontend/dist
+```
+
+把 `frontend/dist` 交给 Nginx / OSS 等静态托管，后端只跑 API（详见「部署方式」）。
 
 ### 转换引擎（自动解压，不依赖外部仓库）
 
@@ -81,40 +105,64 @@ npm --prefix backend run pack:engines -- --force # 覆盖已有归档
 
 ### 部署方式
 
-支持三种形态，同一套代码：
+前后端始终分开，分两个场景：
 
-| 形态 | 前端 | 后端 | 说明 |
+| 场景 | 前端 | 后端 | 说明 |
 | --- | --- | --- | --- |
-| **单进程（默认）** | 后端托管 `frontend/dist` | 同源 | 打开 `http://127.0.0.1:5177` 即用 |
-| **前后端分离** | 独立静态站（Nginx / OSS / 另一端口） | 只跑 API | 需要配置 CORS 白名单与后端地址 |
-| **内网 / 服务器** | 同上 | 监听 `0.0.0.0` | 需要令牌；跨域时再加 CORS 白名单 |
+| **开发 / 内网共享** | Vite dev server（`0.0.0.0:5173`） | API（`127.0.0.1:5177`） | Vite 代理 `/api`，同事打开 Vite 的 Network 地址 |
+| **生产 / 服务器** | `npm run build` 后的静态站 | API（`0.0.0.0:5177`） | 需要 CORS 白名单，或用 Nginx 反代成同源 |
 
-#### 前后端分离
+#### 开发 / 内网共享
 
-后端只提供 API（关闭静态托管）：
+两个终端，见上方「快速开始」。要点：
+
+- Vite 以 `host: true`（= `0.0.0.0`）启动，控制台会打印 **Local** 与 **Network** 两组地址：
+
+  ```
+  ➜  Local:   http://localhost:5173/
+  ➜  Network: http://192.168.1.10:5173/
+  ```
+
+- 同事在浏览器打开 **Network** 那一行即可，他们不需要装 Node、不需要访问你的后端端口
+- `/api`、`/downloads`、`/previews` 由 Vite 代理到 `http://127.0.0.1:5177`，所以**后端保持回环监听**，不用暴露
+- 后端换了端口或换到另一台机器：
+
+  ```powershell
+  $env:VITE_BACKEND="http://192.168.1.10:5177"
+  npm --prefix frontend run dev
+  ```
+
+- 想让同网络的人**直接调用 API**（不经 Vite）时，才需要 `FLYINGMOUSE_LAN=1`：
+
+  ```powershell
+  $env:FLYINGMOUSE_LAN="1"
+  node backend/src/server.js
+  # LAN access (same network): http://192.168.1.10:5177
+  ```
+
+#### 生产 / 服务器
 
 ```powershell
-# 后端
-$env:FLYINGMOUSE_HOST="0.0.0.0"                    # 或具体网卡地址
+# 前端：构建静态产物
+npm --prefix frontend ci
+npm --prefix frontend run build      # 产物 frontend/dist
+
+# 后端：只跑 API，对局域网/服务器开放
+$env:FLYINGMOUSE_HOST="0.0.0.0"
 $env:FLYINGMOUSE_AUTH_TOKEN="换成你自己的长随机串"
-$env:FLYINGMOUSE_CORS_ORIGINS="http://192.168.1.10:8080"   # 前端来源，逗号分隔可写多个
-$env:FLYINGMOUSE_SERVE_FRONTEND="0"                # 纯 API，不再托管 dist
-$env:PORT="5177"
+$env:FLYINGMOUSE_CORS_ORIGINS="http://files.example.internal"   # 前端所在来源，逗号分隔
 node backend/src/server.js
 ```
 
-前端两种方式指定后端地址：
+前端指定后端地址的两种方式：
 
 ```powershell
 # 方式一：构建期写死（适合固定部署）
 $env:VITE_API_BASE="http://192.168.1.10:5177"
-npm --prefix frontend ci
 npm --prefix frontend run build
-# 把 frontend/dist 丢给 Nginx / OSS / 任意静态服务器即可
 
 # 方式二：运行时指定（同一份 dist 可指向不同后端）
-# 打开页面时带参数，前端会记住并从地址栏移除
-# http://192.168.1.10:8080/?api=http://192.168.1.10:5177&token=你的令牌
+# http://files.example.internal/?api=http://192.168.1.10:5177&token=你的令牌
 ```
 
 `?api=` 与 `?token=` 可以只带一个：只连后端就带 `api`，只鉴权就带 `token`。
@@ -141,25 +189,31 @@ server {
 
 ### 访问控制与运行行为
 
-默认只服务本机回环地址。
+后端默认只监听本机（`127.0.0.1`），因为 Vite 代理是在本机发起的，**不需要把后端暴露到局域网**。
+只有在希望别人直接调用 API、或把后端部署到另一台机器/服务器时，才需要开放监听。
 
 ```powershell
-# 仍只给本机用（默认）：无需令牌
+# 仅本机（前后端分离开发的默认形态）
 node backend/src/server.js
 
-# 开放到局域网 / 服务器：需要令牌
-$env:FLYINGMOUSE_HOST="0.0.0.0"
+# 允许局域网/服务器直接访问 API
+$env:FLYINGMOUSE_LAN="1"
+node backend/src/server.js
+
+# 内网 + 访问令牌（更稳妥）
+$env:FLYINGMOUSE_LAN="1"
 $env:FLYINGMOUSE_AUTH_TOKEN="换成你自己的长随机串"
 node backend/src/server.js
 ```
 
 | 环境变量 | 默认 | 说明 |
 | --- | --- | --- |
-| `FLYINGMOUSE_HOST` | `127.0.0.1` | 监听地址；内网/服务器改成 `0.0.0.0` 或网卡地址 |
+| `FLYINGMOUSE_LAN` | 空 | **设 `1` = 让后端 API 对局域网开放**（`0.0.0.0`，且允许无令牌），启动时打印可分享地址 |
+| `FLYINGMOUSE_HOST` | 由上一项决定 | 显式指定监听地址，优先于 `FLYINGMOUSE_LAN` |
 | `FLYINGMOUSE_AUTH_TOKEN` | 空 | 设置后 `/api/*`、`/downloads/*`、`/previews/*` 都需要它 |
 | `FLYINGMOUSE_CORS_ORIGINS` | 空 | 允许跨域的前端来源，逗号分隔；`*` 表示任意来源。留空 = 只允许同源 |
-| `FLYINGMOUSE_SERVE_FRONTEND` | `1` | 设为 `0` 时后端不再托管 `dist`，只提供 API |
-| `FLYINGMOUSE_ALLOW_INSECURE_REMOTE` | 空 | 非回环地址且无令牌时默认拒绝启动；设 `1` 可显式放行（仅建议在网关已鉴权时使用） |
+| `FLYINGMOUSE_SERVE_FRONTEND` | `0` | 默认纯 API；设 `1` 时后端同时托管 `frontend/dist`（单进程形态，可选） |
+| `FLYINGMOUSE_ALLOW_INSECURE_REMOTE` | 空 | 非回环地址且无令牌时默认拒绝启动；设 `1` 可显式放行（`FLYINGMOUSE_LAN=1` 已隐含此项） |
 | `FLYINGMOUSE_ALLOW_MULTI_INSTANCE` | 空 | 设 `1` 跳过单实例锁 |
 
 | 行为 | 说明 |

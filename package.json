@@ -1,0 +1,18 @@
+{
+  "name": "file-conversion",
+  "version": "0.8.4",
+  "private": true,
+  "description": "网页版（Vue 3 前端 + Node 后端，前后端分离部署）",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "install:all": "npm --prefix backend ci && npm --prefix frontend ci",
+    "start": "node backend/src/server.js",
+    "dev": "npm --prefix frontend run dev",
+    "build": "npm --prefix frontend run build",
+    "test": "npm --prefix backend test",
+    "pack:engines": "node backend/scripts/pack-engines.js"
+  }
+}

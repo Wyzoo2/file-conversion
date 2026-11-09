@@ -7,7 +7,8 @@ const os = require("node:os");
 const path = require("node:path");
 
 const {
-  resolveHost, isLoopbackHost, resolveAuthToken,
+  resolveHost, lanMode, isLoopbackHost, resolveAuthToken,
+  allowsInsecureRemote, localAccessUrls,
   acquireInstanceLock, releaseInstanceLock, readInstanceLock, processAlive
 } = require("../src/core/instance.js");
 
@@ -35,6 +36,39 @@ test("可通过环境变量覆盖监听地址", () => {
   } finally {
     if (previous === undefined) delete process.env.FLYINGMOUSE_HOST;
     else process.env.FLYINGMOUSE_HOST = previous;
+  }
+});
+
+test("内网模式：一条变量切到 0.0.0.0 并允许无令牌", () => {
+  const prevHost = process.env.FLYINGMOUSE_HOST;
+  const prevLan = process.env.FLYINGMOUSE_LAN;
+  const prevInsecure = process.env.FLYINGMOUSE_ALLOW_INSECURE_REMOTE;
+  delete process.env.FLYINGMOUSE_HOST;
+  delete process.env.FLYINGMOUSE_ALLOW_INSECURE_REMOTE;
+  process.env.FLYINGMOUSE_LAN = "1";
+  try {
+    assert.equal(lanMode(), true);
+    assert.equal(resolveHost(), "0.0.0.0");
+    assert.equal(isLoopbackHost(resolveHost()), false);
+    assert.equal(allowsInsecureRemote(), true);
+    assert.ok(localAccessUrls(5177).every((url) => url.startsWith("http://")));
+  } finally {
+    if (prevLan === undefined) delete process.env.FLYINGMOUSE_LAN; else process.env.FLYINGMOUSE_LAN = prevLan;
+    if (prevHost !== undefined) process.env.FLYINGMOUSE_HOST = prevHost;
+    if (prevInsecure !== undefined) process.env.FLYINGMOUSE_ALLOW_INSECURE_REMOTE = prevInsecure;
+  }
+});
+
+test("显式 HOST 覆盖内网模式", () => {
+  const prevHost = process.env.FLYINGMOUSE_HOST;
+  const prevLan = process.env.FLYINGMOUSE_LAN;
+  process.env.FLYINGMOUSE_LAN = "1";
+  process.env.FLYINGMOUSE_HOST = "10.0.0.5";
+  try {
+    assert.equal(resolveHost(), "10.0.0.5");
+  } finally {
+    if (prevHost === undefined) delete process.env.FLYINGMOUSE_HOST; else process.env.FLYINGMOUSE_HOST = prevHost;
+    if (prevLan === undefined) delete process.env.FLYINGMOUSE_LAN; else process.env.FLYINGMOUSE_LAN = prevLan;
   }
 });
 

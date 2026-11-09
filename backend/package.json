@@ -2,10 +2,7 @@
   "name": "file-conversion-backend",
   "version": "0.8.4",
   "private": true,
-  "description": "飞鼠格式 · 网页版后端：Express 转换服务（含依赖兼容补丁的可重建流程）",
-  "author": {
-    "name": "牢蜂（LaoFeng）"
-  },
+  "description": "网页版后端：Express 转换服务（含依赖兼容补丁的可重建流程）",
   "license": "UNLICENSED",
   "engines": {
     "node": ">=22.13.0"
