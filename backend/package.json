@@ -1,0 +1,63 @@
+{
+  "name": "file-conversion-backend",
+  "version": "0.8.4",
+  "private": true,
+  "description": "飞鼠格式 · 网页版后端：Express 转换服务（含依赖兼容补丁的可重建流程）",
+  "author": {
+    "name": "牢蜂（LaoFeng）"
+  },
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test \"tests/*.test.js\"",
+    "pack:engines": "node scripts/pack-engines.js",
+    "postinstall": "node scripts/patch-dependency-compat.js",
+    "verify:patches": "node scripts/patch-dependency-compat.js --check"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "^1.0.3",
+    "@pdf-lib/fontkit": "1.1.1",
+    "csv-parse": "7.0.2",
+    "docx": "9.5.1",
+    "exceljs": "^4.4.0",
+    "express": "^4.19.2",
+    "fast-xml-parser": "5.11.1",
+    "js-yaml": "^4.3.1",
+    "jszip": "3.10.1",
+    "katex": "0.18.7",
+    "mammoth": "^1.12.0",
+    "marked": "9.1.6",
+    "mime-types": "^2.1.35",
+    "multer": "^2.0.2",
+    "parse5": "7.3.0",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.2.108",
+    "sanitize-filename": "^1.6.3",
+    "sharp": "^0.35.5",
+    "tesseract.js": "^7.0.0",
+    "turndown": "^7.2.4",
+    "yauzl": "^2.10.0",
+    "yazl": "^3.3.1"
+  },
+  "overrides": {
+    "uuid": "^11.1.1",
+    "fast-xml-parser": "5.11.1",
+    "qs": "6.16.1",
+    "accepts": {
+      "negotiator": "0.6.4"
+    },
+    "minimatch": "11.0.4",
+    "archiver": "7.0.1",
+    "unzipper": "0.12.5",
+    "readdir-glob": "3.0.0",
+    "glob": "14.0.3",
+    "fast-csv": "5.0.8",
+    "temp": {
+      "rimraf": "6.1.3"
+    }
+  }
+}

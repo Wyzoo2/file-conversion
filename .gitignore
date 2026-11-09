@@ -1,0 +1,59 @@
+# ==========================================================
+# 飞鼠格式 · 网页版 — 提交忽略规则
+# 原则：只提交「源码 + 锁文件」，依赖、引擎、构建产物一律不入库
+# ==========================================================
+
+# ---------- 1. 依赖（可由锁文件完整重建，不入库） ----------
+node_modules/
+backend/node_modules/
+frontend/node_modules/
+
+# ---------- 2. 原生转换引擎（3.3 GB 解压后 / 1.2 GB 归档） ----------
+# 引擎由项目根的 engines.zip 在首次启动时自动解压到 engines/。
+# 两者都远超 git 单文件 100 MB 上限，随发布物单独分发，不入库。
+/engines/
+/engines.zip
+/engines.extracting/
+/engines.archive.json
+
+# ---------- 3. 构建 / 打包产物 ----------
+# 前端 dist 不入库：由 `npm --prefix frontend run build` 生成。
+# 缺失时后端会返回一页「前端未构建」的提示，不再猜测回落到源码目录。
+frontend/dist/
+.vite/
+*.tsbuildinfo
+
+# ---------- 4. 运行时临时文件与日志 ----------
+*.log
+*.tmp
+*.temp
+backend/uploads/
+backend/converted/
+backend/runtime/
+backend/node_modules.bak/
+
+# ---------- 5. 编辑器 / 操作系统 ----------
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---------- 6. 环境变量与密钥 ----------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# ---------- 7. 发布/构建输出（本项目不使用，保留以防误入） ----------
+/dist/
+output/
+*.msi
+*.appx
+*.msix
+*.blockmap
+latest.yml
