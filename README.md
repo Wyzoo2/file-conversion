@@ -211,10 +211,22 @@ node backend/src/server.js
 | `FLYINGMOUSE_LAN` | 空 | **设 `1` = 让后端 API 对局域网开放**（`0.0.0.0`，且允许无令牌），启动时打印可分享地址 |
 | `FLYINGMOUSE_HOST` | 由上一项决定 | 显式指定监听地址，优先于 `FLYINGMOUSE_LAN` |
 | `FLYINGMOUSE_AUTH_TOKEN` | 空 | 设置后 `/api/*`、`/downloads/*`、`/previews/*` 都需要它 |
+| `FLYINGMOUSE_PORTAL_URL` | `http://192.168.9.222:3000` | 云平台统一门户地址；设为空 / `off` 可关闭门户登录 |
 | `FLYINGMOUSE_CORS_ORIGINS` | 空 | 允许跨域的前端来源，逗号分隔；`*` 表示任意来源。留空 = 只允许同源 |
 | `FLYINGMOUSE_SERVE_FRONTEND` | `0` | 默认纯 API；设 `1` 时后端同时托管 `frontend/dist`（单进程形态，可选） |
 | `FLYINGMOUSE_ALLOW_INSECURE_REMOTE` | 空 | 非回环地址且无令牌时默认拒绝启动；设 `1` 可显式放行（`FLYINGMOUSE_LAN=1` 已隐含此项） |
 | `FLYINGMOUSE_ALLOW_MULTI_INSTANCE` | 空 | 设 `1` 跳过单实例锁 |
+
+**配置写在项目根的 `.env`，该文件随仓库提交**（只放非敏感项，如门户地址、端口）。
+令牌之类的私密配置写到 `.env.local`，它不会被提交。优先级：真实环境变量 > `.env` > 代码内置默认值。
+
+```powershell
+# .env 里已经写好门户地址，直接启动即可
+npm start
+```
+
+后端启动时会打印 `Loaded config: .env (N keys)` 与 `Portal auth enabled: <地址>`，
+便于确认配置是否生效。
 
 | 行为 | 说明 |
 | --- | --- |
@@ -228,13 +240,45 @@ node backend/src/server.js
 > 对外暴露前请注意：这是一个**无用户体系**的文件转换服务。请至少启用令牌，
 > 需要更强的隔离就把服务放进内网或反向代理后面。
 
+### 接入云平台统一门户登录（可选）
+
+设置门户地址即启用账号登录，接入的是 `http://192.168.9.222:3000` 那套 cloud-portal：
+
+```powershell
+$env:FLYINGMOUSE_PORTAL_URL="http://192.168.9.222:3000"
+npm start
+```
+
+| 行为 | 说明 |
+| --- | --- |
+| 登录 | `POST /api/auth/login` `{ "username": "...", "password": "..." }` → 由本服务转发门户，返回 `access_token`（RS256，默认 2 小时） |
+| 后续请求 | 请求头 `Authorization: Bearer <access_token>`；下载与预览这类无法加头的请求可用 `?token=` |
+| 验签方式 | 用门户 `/.well-known/jwks.json` **本地验签**，不逐次回源；公钥缓存 10 分钟，遇到未知 `kid` 自动刷新一次 |
+| 错误透传 | 门户业务码原样返回：`2003` 账号或密码错误、`2004` 账号被禁用 |
+| 当前身份 | `GET /api/auth/me` → `{ id, username, role, user_type, exp }` |
+| 登出 | `POST /api/auth/logout`（带 Bearer），代理门户吊销该用户的 refresh 会话 |
+| 与共享令牌并存 | `FLYINGMOUSE_AUTH_TOKEN` 与门户令牌**任一通过即可**，便于平滑切换 |
+
+```powershell
+# 登录拿 token
+$body = '{"username":"你的账号","password":"你的密码"}'
+curl.exe -s -X POST http://127.0.0.1:5177/api/auth/login -H "Content-Type: application/json" --data-binary $body
+
+# 带 token 调用
+curl.exe -s http://127.0.0.1:5177/api/capabilities -H "Authorization: Bearer <access_token>"
+```
+
+**前端登录页暂未接入**（本次只改后端）：启用门户后，所有 `/api/*`、`/downloads/*`、`/previews/*`
+都需要 `Authorization: Bearer <token>`，浏览器端未带令牌会收到 401。
+接入方只需要：调 `/api/auth/login` 拿 `access_token`，之后每个请求带上它，收到 401 就回登录页。
+
 ### 测试
 
 ```powershell
 npm --prefix backend test
 ```
 
-23 个用例覆盖：引擎路径解析、单实例锁（获取 / 占用 / 接管）、同源与令牌鉴权、
+29 个用例覆盖：引擎路径解析、单实例锁（获取 / 占用 / 接管）、同源与令牌鉴权、
 能力接口、目标查询、真实转换（Markdown→DOCX/PDF、PDF→PNG）、下载、临时目录隔离、优雅退出。
 缺少对应引擎的用例会自动跳过，不会假装通过。
 
@@ -287,6 +331,7 @@ file-conversion/
 │   │   │   ├── ProgressPanel.vue  进度、耗时、失败计数
 │   │   │   ├── FormatMatrix.vue   能力格式表
 │   │   │   ├── PreviewDrawer.vue  结果预览抽屉
+│   │   │   ├── LoginView.vue      门户登录卡片
 │   │   │   └── SponsorWidget.vue  打赏组件
 │   │   ├── stores/app.js      全部状态与动作（reactive + computed）
 │   │   ├── lib/               api / format / preferences / theme

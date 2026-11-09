@@ -41,9 +41,10 @@ Thumbs.db
 desktop.ini
 
 # ---------- 6. 环境变量与密钥 ----------
-.env
-.env.*
-!.env.example
+# .env 随仓库提交（只放非敏感项，例如门户地址、端口）。
+# 私密配置（令牌、密码）放 .env.local，它不会被提交。
+.env.local
+.env.*.local
 *.pem
 *.key
 *.p12

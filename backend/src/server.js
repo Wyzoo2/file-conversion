@@ -1,6 +1,12 @@
+// 配置来源顺序：真实环境变量 > 项目根 .env。
+// 必须在最前面：config.js、instance.js 等模块加载时就会读取这些变量。
+// 只在作为入口直接运行时读取；被测试 require 时不加载，避免继承本机 .env 影响用例。
+const { loadEnvFile } = require("./core/env.js");
+const envFile = require.main === module ? loadEnvFile() : { loaded: false, keys: [], file: "" };
+
 // 引擎归档必须在 config.js 解析路径之前就位：
 // config 在模块加载时就会把找不到的引擎固化成裸命令名（ffmpeg / soffice），
-// 之后再解压也不会重新探测。因此这一步必须是本文件的第一件事。
+// 之后再解压也不会重新探测。因此这一步必须紧跟在配置加载之后。
 const { ensureEngines } = require("./core/engine-archive.js");
 if (require.main === module) {
   ensureEngines({ force: process.argv.includes("--re-extract-engines") });
@@ -22,6 +28,9 @@ const {
   allowsInsecureRemote, servesFrontend, localAccessUrls,
   acquireInstanceLock, releaseInstanceLock, defaultLockPath
 } = require("./core/instance.js");
+const {
+  portalEnabled, portalUrl, verifyAccessToken, login: portalLogin, logout: portalLogout
+} = require("./core/portal-auth.js");
 const ownedTasks = require("./core/owned-tasks.js");
 const { createProgressHttpLifecycle, reportConversionProgress } = require("./core/conversion-progress.js");
 const { cancellationError, throwIfCanceled } = require("./core/conversion-cancellation.js");
@@ -477,15 +486,36 @@ function tokenMatches(supplied, expected) {
   return crypto.timingSafeEqual(a, b);
 }
 
-// 设置了 FLYINGMOUSE_AUTH_TOKEN 时，API、下载与预览都必须携带令牌。
-// 页面静态资源保持公开，前端从 ?token= 读取后写入 sessionStorage 并附加到请求上。
-function requireAuthToken(req, res, next) {
+// 鉴权：两种凭据任一通过即可
+//   1. FLYINGMOUSE_AUTH_TOKEN（静态共享令牌，本机/内网简单场景）
+//   2. 云平台统一门户签发的 access token（FLYINGMOUSE_PORTAL_URL 启用）
+async function requireAuthToken(req, res, next) {
   const expected = resolveAuthToken();
-  if (!expected) return next();
+  const portal = portalEnabled();
+  if (!expected && !portal) return next();
+
   const header = String(req.headers.authorization || "");
   const bearer = header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "";
   const supplied = bearer || String(req.query?.token || "");
-  if (tokenMatches(supplied, expected)) return next();
+
+  if (expected && tokenMatches(supplied, expected)) return next();
+
+  if (portal) {
+    try {
+      const result = await verifyAccessToken(supplied);
+      if (result.ok) {
+        req.portalClaims = result.claims;
+        return next();
+      }
+      res.status(401).json({ error: result.message, errorCode: result.code });
+      return;
+    } catch (error) {
+      logger.warn("门户验签失败", error);
+      res.status(503).json({ error: "门户认证服务不可用。", errorCode: "PORTAL_UNAVAILABLE" });
+      return;
+    }
+  }
+
   res.status(401).json({ error: "需要访问令牌。", errorCode: "AUTH_TOKEN_REQUIRED" });
 }
 
@@ -567,8 +597,104 @@ if (!SERVE_FRONTEND) {
 }
 
 app.use(express.json());
+
+/* ---------------- 门户登录认证（config / login 必须公开） ---------------- */
+
+app.get("/api/auth/config", (_req, res) => {
+  res.json({
+    portal: portalEnabled(),
+    portalUrl: portalEnabled() ? portalUrl() : "",
+    sharedToken: Boolean(resolveAuthToken())
+  });
+});
+
+app.post("/api/auth/login", async (req, res) => {
+  if (!portalEnabled()) {
+    res.status(501).json({
+      error: "未启用门户登录：后端没有设置 FLYINGMOUSE_PORTAL_URL（可写在项目根的 .env 里）。",
+      errorCode: "PORTAL_DISABLED"
+    });
+    return;
+  }
+  const username = String(req.body?.username || "").trim();
+  const password = String(req.body?.password || "");
+  if (!username || !password) {
+    res.status(400).json({ error: "请输入账号和密码。", errorCode: "CREDENTIALS_REQUIRED" });
+    return;
+  }
+
+  try {
+    const { status, body } = await portalLogin(username, password);
+    // 门户统一响应壳：{ code, message, data }，成功时 code=0 且 token 在 data 里。
+    // 也兼容不带壳的裸对象，避免门户版本差异导致解析失败。
+    const raw = body || {};
+    const payload = raw.data && typeof raw.data === "object" ? raw.data : raw;
+    const code = raw.code != null ? String(raw.code) : "";
+    const succeeded = (raw.code === undefined || raw.code === 0) && typeof payload.access_token === "string" && payload.access_token;
+    if (status === 200 && succeeded) {
+      logger.info(`Portal login ok: ${username}`);
+      res.json({ access_token: payload.access_token, expires_in: payload.expires_in, user: payload.user });
+      return;
+    }
+
+    const portalFault = /^5\d{3}$/.test(code);
+    logger.warn(`Portal login rejected: ${username} (HTTP ${status}, code=${code}, message=${raw.message || ""})`);
+    if (portalFault) {
+      logger.warn(`Portal internal error body: ${JSON.stringify(raw).slice(0, 600)}`);
+      res.status(502).json({
+        error: `门户内部错误（${code}）：${raw.message || "请稍后重试"}。这不是本服务的配置问题，请把此信息反馈给门户管理员。`,
+        errorCode: code,
+        portalFault: true
+      });
+      return;
+    }
+
+    const clientError = status === 200 || status === 400 || status === 401 || status === 403;
+    res.status(clientError ? 401 : (status >= 500 ? 502 : status)).json({
+      error: raw.message || "登录失败，请检查账号密码。",
+      errorCode: code || "PORTAL_LOGIN_FAILED"
+    });
+  } catch (error) {
+    logger.warn("门户登录请求失败", error);
+    res.status(503).json({ error: "无法连接门户认证服务。", errorCode: "PORTAL_UNAVAILABLE" });
+  }
+});
+
 // 静态资源（页面与图片）保持公开；其后所有 API / 下载 / 预览在配置令牌后都需要鉴权。
 app.use(requireAuthToken);
+
+app.get("/api/auth/me", (req, res) => {
+  const claims = req.portalClaims;
+  if (!claims) {
+    // 用静态共享令牌进来的请求没有门户身份。
+    res.json({ user: null, sharedToken: true });
+    return;
+  }
+  res.json({
+    user: {
+      id: claims.sub ?? claims.uid ?? null,
+      // 门户 JWT 用短字段名：uname / ut。
+      username: claims.uname ?? claims.username ?? claims.name ?? null,
+      role: claims.role ?? null,
+      user_type: claims.ut ?? claims.user_type ?? null,
+      exp: claims.exp ?? null,
+      issuer: claims.iss ?? null
+    }
+  });
+});
+
+app.post("/api/auth/logout", async (req, res) => {
+  const header = String(req.headers.authorization || "");
+  const token = header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "";
+  if (portalEnabled() && token && !tokenMatches(token, resolveAuthToken())) {
+    try {
+      await portalLogout(token);
+    } catch (error) {
+      logger.warn("门户登出请求失败", error);
+    }
+  }
+  res.json({ ok: true });
+});
 
 function resourceErrorPayload(error) {
   return {
@@ -1241,6 +1367,14 @@ async function startServer(port = DEFAULT_PORT, options = {}) {
 if (require.main === module) {
   startServer().then(({ url, lanUrls, shutdown }) => {
     console.log(`API ready at ${url}`);
+    if (envFile.loaded) console.log(`Loaded config: ${path.basename(envFile.file)} (${envFile.keys.length} keys)`);
+    if (portalEnabled()) {
+      console.log(`Portal auth enabled: ${portalUrl()}`);
+    } else if (resolveAuthToken()) {
+      console.log("Shared token required (FLYINGMOUSE_AUTH_TOKEN).");
+    } else {
+      console.log("No authentication configured. Set FLYINGMOUSE_PORTAL_URL (or FLYINGMOUSE_AUTH_TOKEN) to require sign-in.");
+    }
     if (!SERVE_FRONTEND) {
       console.log("Frontend is separate. In another terminal run:");
       console.log("  npm --prefix frontend run dev");

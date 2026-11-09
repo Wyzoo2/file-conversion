@@ -1,3 +1,6 @@
+// 门户登录默认开启；这些用例验证的是无登录的边界，显式关闭。
+process.env.FLYINGMOUSE_PORTAL_URL = "off";
+
 "use strict";
 
 const test = require("node:test");

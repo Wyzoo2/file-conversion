@@ -80,7 +80,35 @@ npm test
  "ocr":true,"pdf":true,"pdfStructure":true,"sharp":true}
 ```
 
+## 门户登录（默认已启用）
+
+门户地址已经写在代码默认值和项目根的 `.env` 里（`http://192.168.9.222:3000`），
+克隆后不用配置就能登录：
+
+```powershell
+npm start
+```
+
+启动日志出现 `Portal auth enabled: http://192.168.9.222:3000` 即生效。
+要换门户地址，改 `.env` 里的 `FLYINGMOUSE_PORTAL_URL`；要关闭登录，
+把它设成空或 `off`（也可以用命令行临时覆盖）：
+
+```powershell
+$env:FLYINGMOUSE_PORTAL_URL="http://其它地址:3000"
+npm start
+```
+
+> 本次只改了后端：浏览器端还没有登录界面，所有接口需要带
+> `Authorization: Bearer <token>`。先调 `POST /api/auth/login` 拿 token，
+> 前端登录页由后续前端改动接入。
+
 ## 常见问题
+
+| 现象 | 原因 | 处理 |
+| --- | --- | --- |
+| 打开页面先要求登录 | 后端设置了 `FLYINGMOUSE_PORTAL_URL` | 用门户账号登录；没有账号找门户管理员开通 |
+| 登录提示「账号或密码错误」 | 门户返回 2003 | 核对账号密码，门户支持用户名或手机号 |
+| 登录后过一会提示「登录已过期」 | 门户令牌 2 小时到期 | 重新登录（当前不做自动续期） |
 
 | 现象 | 原因 | 处理 |
 | --- | --- | --- |
