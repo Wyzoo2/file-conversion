@@ -258,6 +258,9 @@ npm start
 | 当前身份 | `GET /api/auth/me` → `{ id, username, role, user_type, exp }` |
 | 登出 | `POST /api/auth/logout`（带 Bearer），代理门户吊销该用户的 refresh 会话 |
 | 与共享令牌并存 | `FLYINGMOUSE_AUTH_TOKEN` 与门户令牌**任一通过即可**，便于平滑切换 |
+| 拦截范围 | 除 `/api/auth/config`、`/api/auth/login` 外的**所有接口**都要求登录：`/`、`/api/*`、`/downloads/*`、`/previews/*` |
+| 未登录响应 | `401` + `WWW-Authenticate: Bearer realm="file-conversion"` + `{ error, errorCode }` |
+| 请求体解析 | 只有登录接口在鉴权前解析 body；其余接口先鉴权再解析，未登录的大请求不会被处理 |
 
 ```powershell
 # 登录拿 token

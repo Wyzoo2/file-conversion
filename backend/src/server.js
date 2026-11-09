@@ -489,6 +489,12 @@ function tokenMatches(supplied, expected) {
 // 鉴权：两种凭据任一通过即可
 //   1. FLYINGMOUSE_AUTH_TOKEN（静态共享令牌，本机/内网简单场景）
 //   2. 云平台统一门户签发的 access token（FLYINGMOUSE_PORTAL_URL 启用）
+// 统一的未登录响应：带标准 WWW-Authenticate，前端可据此回到登录页。
+function rejectUnauthorized(res, message, code) {
+  res.setHeader("WWW-Authenticate", 'Bearer realm="file-conversion"');
+  res.status(401).json({ error: message, errorCode: code });
+}
+
 async function requireAuthToken(req, res, next) {
   const expected = resolveAuthToken();
   const portal = portalEnabled();
@@ -507,7 +513,7 @@ async function requireAuthToken(req, res, next) {
         req.portalClaims = result.claims;
         return next();
       }
-      res.status(401).json({ error: result.message, errorCode: result.code });
+      rejectUnauthorized(res, result.message, result.code);
       return;
     } catch (error) {
       logger.warn("门户验签失败", error);
@@ -516,7 +522,7 @@ async function requireAuthToken(req, res, next) {
     }
   }
 
-  res.status(401).json({ error: "需要访问令牌。", errorCode: "AUTH_TOKEN_REQUIRED" });
+  rejectUnauthorized(res, "需要访问令牌。", "AUTH_TOKEN_REQUIRED");
 }
 
 app.use((_req, res, next) => {
@@ -585,20 +591,10 @@ app.use((req, res, next) => {
 });
 if (SERVE_FRONTEND) app.use(express.static(FRONTEND_DIST));
 
-// 默认是纯 API：直接打开后端端口时给出前端的启动方式，避免看到空白 404。
-if (!SERVE_FRONTEND) {
-  app.get("/", (_req, res) => {
-    res.json({
-      service: "file-conversion API",
-      message: "前端未由本进程托管（前后端分离模式）。开发时运行 npm --prefix frontend run dev；生产时托管 frontend/dist。",
-      capabilities: "/api/capabilities"
-    });
-  });
-}
-
-app.use(express.json());
-
-/* ---------------- 门户登录认证（config / login 必须公开） ---------------- */
+/* ---------------- 门户登录认证 ----------------
+ * 公开的只有两项：登录页用来判断是否需要登录的 /api/auth/config，以及登录本身。
+ * 其余所有接口（含 /、/api/*、/downloads/*、/previews/*）一律在鉴权之后才注册。
+ */
 
 app.get("/api/auth/config", (_req, res) => {
   res.json({
@@ -608,7 +604,8 @@ app.get("/api/auth/config", (_req, res) => {
   });
 });
 
-app.post("/api/auth/login", async (req, res) => {
+// 只有登录接口在鉴权前解析请求体，未登录的大请求体不会被处理。
+app.post("/api/auth/login", express.json({ limit: "64kb" }), async (req, res) => {
   if (!portalEnabled()) {
     res.status(501).json({
       error: "未启用门户登录：后端没有设置 FLYINGMOUSE_PORTAL_URL（可写在项目根的 .env 里）。",
@@ -660,8 +657,23 @@ app.post("/api/auth/login", async (req, res) => {
   }
 });
 
-// 静态资源（页面与图片）保持公开；其后所有 API / 下载 / 预览在配置令牌后都需要鉴权。
+// 静态资源（页面与图片）保持公开；其后所有 API / 下载 / 预览都需要鉴权。
+// 登录接口已在上面单独注册，这里之后的全部路由都受保护。
 app.use(requireAuthToken);
+
+// 请求体解析放在鉴权之后：未登录的请求不会进入 body 解析/上传流程。
+app.use(express.json());
+
+// 默认是纯 API：登录后直接打开后端端口时给出前端的启动方式。
+if (!SERVE_FRONTEND) {
+  app.get("/", (_req, res) => {
+    res.json({
+      service: "file-conversion API",
+      message: "前端未由本进程托管（前后端分离模式）。开发时运行 npm --prefix frontend run dev；生产时托管 frontend/dist。",
+      capabilities: "/api/capabilities"
+    });
+  });
+}
 
 app.get("/api/auth/me", (req, res) => {
   const claims = req.portalClaims;
