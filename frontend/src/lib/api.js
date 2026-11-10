@@ -6,6 +6,7 @@ const API_BASE_STORAGE_KEY = "flyingmouse.apiBase.v1";
 let authToken = "";
 let apiBase = "";
 let portalMode = false;
+let bootstrapToken = false;
 let unauthorizedHandler = null;
 
 function readEnvApiBase() {
@@ -33,9 +34,11 @@ function normalizeBase(value) {
 export function initClientConfig() {
   let token = "";
   let fromQuery = "";
+  let queryToken = "";
   try {
     const url = new URL(window.location.href);
-    token = url.searchParams.get("token") || "";
+    queryToken = url.searchParams.get("token") || "";
+    token = queryToken;
     fromQuery = normalizeBase(url.searchParams.get("api") || "");
     if (token) url.searchParams.delete("token");
     if (fromQuery) url.searchParams.delete("api");
@@ -52,6 +55,7 @@ export function initClientConfig() {
   }
   // 不要用空值覆盖已经恢复的登录令牌（store 在模块加载时就恢复了门户 token）
   if (token) authToken = token;
+  bootstrapToken = Boolean(queryToken);
   try {
     if (token) sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
     if (fromQuery) localStorage.setItem(API_BASE_STORAGE_KEY, apiBase);
@@ -72,6 +76,11 @@ export function apiUrl(pathname) {
 
 export function getAuthToken() {
   return authToken;
+}
+
+/** 当前令牌是否来自 ?token=（共享令牌），而不是门户登录。 */
+export function hasBootstrapToken() {
+  return bootstrapToken;
 }
 
 export function setAuthToken(value) {

@@ -9,7 +9,7 @@ import {
   fetchCapabilities as apiCapabilities, fetchTargets, localizedWarnings, postWithProgress,
   releaseResultIds, withToken,
   fetchAuthConfig, loginRequest, fetchMe, logoutRequest, fetchPreviewBlob, fetchPreviewText,
-  setAuthToken, setUnauthorizedHandler
+  setAuthToken, setUnauthorizedHandler, hasBootstrapToken, getAuthToken
 } from "../lib/api.js";
 
 /* ---------------- 登录态（门户签发的 access token） ---------------- */
@@ -1179,6 +1179,19 @@ async function initialize() {
     state.auth.portal = true;
     state.auth.bootError = t("login.backendUnavailable");
     showToast(state.auth.bootError, "error", { duration: 5000 });
+  }
+
+  // 通过 ?token= 进入（共享令牌）时，令牌只在 api 层，补进会话以便识别身份
+  if (!state.auth.token && hasBootstrapToken()) {
+    state.auth.token = getAuthToken();
+  }
+
+  // 门户关闭时：本地保存的门户令牌已无意义（共享令牌 ?token= 除外）
+  if (!state.auth.portal && state.auth.token && !hasBootstrapToken()) {
+    setAuthToken("");
+    state.auth.token = "";
+    state.auth.user = null;
+    writeSession(null);
   }
 
   // 2) 有本地令牌则校验一次（失效就清掉）
