@@ -25,12 +25,12 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
     :aria-label="t('preview.title')"
   >
     <div class="preview-header">
-      <div>
-        <p class="eyebrow">{{ t("preview.eyebrow") }}</p>
+      <div style="min-width: 0">
+        <p class="preview-eyebrow">{{ t("preview.eyebrow") }}</p>
         <h2>{{ state.preview.result?.fileName || t("preview.title") }}</h2>
         <p class="preview-meta">{{ state.preview.meta }}</p>
       </div>
-      <button class="ghost-button preview-close" type="button" :aria-label="t('preview.close')" @click="app.closePreview()">×</button>
+      <button class="preview-close" type="button" :aria-label="t('preview.close')" @click="app.closePreview()">×</button>
     </div>
 
     <div class="preview-content">

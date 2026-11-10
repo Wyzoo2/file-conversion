@@ -10,17 +10,45 @@ import {
   releaseResultIds, withToken
 } from "../lib/api.js";
 
-const MOUSE_ASSETS = {
-  idle: "/assets/mouse-format/mouse-idle.png",
-  upload: "/assets/mouse-format/mouse-upload.png",
-  analyzing: "/assets/mouse-format/mouse-analyzing.png",
-  converting: "/assets/mouse-format/mouse-converting.png",
-  pdfPages: "/assets/mouse-format/mouse-pdf-pages.png",
-  ocr: "/assets/mouse-format/mouse-ocr.png",
-  batch: "/assets/mouse-format/mouse-batch.png",
-  success: "/assets/mouse-format/mouse-success.png",
-  error: "/assets/mouse-format/mouse-error.png"
-};
+/* ---------------- 本地登录态（仅前端演示，不请求后端） ---------------- */
+
+const SESSION_KEY = "flyingmouse.session.v1";
+
+function readSession() {
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY) || localStorage.getItem(SESSION_KEY);
+    const parsed = JSON.parse(raw || "null");
+    if (parsed && typeof parsed.username === "string" && parsed.username) {
+      return { username: parsed.username };
+    }
+  } catch {
+    // 读取失败按未登录处理
+  }
+  return null;
+}
+
+function writeSession(user, { remember = true } = {}) {
+  try {
+    if (user) {
+      const payload = JSON.stringify(user);
+      if (remember) {
+        localStorage.setItem(SESSION_KEY, payload);
+        sessionStorage.removeItem(SESSION_KEY);
+      } else {
+        sessionStorage.setItem(SESSION_KEY, payload);
+        localStorage.removeItem(SESSION_KEY);
+      }
+    } else {
+      localStorage.removeItem(SESSION_KEY);
+      sessionStorage.removeItem(SESSION_KEY);
+    }
+  } catch {
+    // 持久化失败不影响本次会话
+  }
+}
+
+// 与后端 /api/capabilities 的 tools 字段一一对应
+const ENGINE_KEYS = ["ffmpeg", "libreoffice", "pandoc", "poppler", "ocr", "pdf", "pdfStructure", "sharp"];
 
 const STAGE_LABELS = {
   uploading: ["上传文件", "Uploading files"],
@@ -101,7 +129,12 @@ const state = reactive({
     percentText: null,
     run: null
   },
-  preferences: readPreferences()
+  preferences: readPreferences(),
+  auth: {
+    // workspace | login
+    view: "workspace",
+    user: readSession()
+  }
 });
 
 const now = ref(0);
@@ -239,6 +272,51 @@ const formatGroups = computed(() => {
   if (!groups) return [];
   const order = ["image", "text", "subtitle", "document", "spreadsheet", "presentation", "pdf", "audio", "video", "any"];
   return order.filter((key) => groups[key]).map((key) => ({ key, ...groups[key] }));
+});
+
+/* ---------------- 引擎与能力指标（首屏 / 指标条用） ---------------- */
+
+const enginesTotal = ENGINE_KEYS.length;
+
+const enginesReady = computed(() => {
+  const tools = state.capabilities?.tools;
+  if (!tools) return 0;
+  return ENGINE_KEYS.filter((key) => Boolean(tools[key])).length;
+});
+
+const engineList = computed(() => {
+  const tools = state.capabilities?.tools;
+  return ENGINE_KEYS.map((key) => ({
+    key,
+    enabled: Boolean(tools?.[key]),
+    pending: !tools
+  }));
+});
+
+const inputFormatCount = computed(() => {
+  const groups = state.capabilities?.groups;
+  if (!groups) return 0;
+  const set = new Set();
+  for (const group of Object.values(groups)) {
+    for (const ext of group.inputs || []) if (ext !== "*") set.add(ext);
+  }
+  return set.size;
+});
+
+const targetFormatCount = computed(() => {
+  const groups = state.capabilities?.groups;
+  if (!groups) return 0;
+  const set = new Set();
+  for (const group of Object.values(groups)) {
+    for (const ext of group.targets || []) set.add(ext);
+  }
+  return set.size;
+});
+
+const uploadLimitText = computed(() => {
+  const bytes = state.capabilities?.maxUploadBytes;
+  if (!bytes) return "16";
+  return String(Math.round(bytes / 1024 ** 3));
 });
 
 /* ---------------- 进度 ---------------- */
@@ -398,8 +476,9 @@ function setStatus(render, type = "") {
   state.status = { render: typeof render === "function" ? render : () => String(render), type };
 }
 
+// 保留状态位供后续可能的状态展示使用（表情包资源已下线）
 function setMouseState(name) {
-  state.mouseState = MOUSE_ASSETS[name] ? name : "idle";
+  state.mouseState = name || "idle";
 }
 
 function setWorkflowStep(step) {
@@ -909,6 +988,40 @@ function closePreview() {
   document.body.classList.remove("preview-open");
 }
 
+/* ---------------- 登录（纯前端演示，不接后端） ---------------- */
+
+function openLogin() {
+  state.auth.view = "login";
+}
+
+function closeLogin() {
+  state.auth.view = "workspace";
+}
+
+async function refreshCapabilities() {
+  try {
+    await fetchCapabilities();
+  } catch (error) {
+    setStatus(() => error.message || t("capabilityFailed"), "error");
+  }
+}
+
+function signIn(username, { remember = true } = {}) {
+  const name = String(username || "").trim() || t("auth.guest");
+  state.auth.user = { username: name };
+  writeSession(state.auth.user, { remember });
+  state.auth.view = "workspace";
+  setStatus(() => t("login.success"), "success");
+  return state.auth.user;
+}
+
+function signOut() {
+  state.auth.user = null;
+  writeSession(null);
+  state.auth.view = "workspace";
+  setStatus(() => t("status.ready"));
+}
+
 /* ---------------- 语言 / 主题 ---------------- */
 
 function setLanguage(value) {
@@ -964,6 +1077,12 @@ export function useApp() {
     dropHint,
     pdfExcelHint,
     formatGroups,
+    engineList,
+    enginesReady,
+    enginesTotal,
+    inputFormatCount,
+    targetFormatCount,
+    uploadLimitText,
     progressView,
     canConvert,
     canReorderImages,
@@ -983,9 +1102,13 @@ export function useApp() {
     t,
     categoryLabel: (key) => categoryLabel(key),
     statusText,
-    mouseSrc: () => MOUSE_ASSETS[state.mouseState] || MOUSE_ASSETS.idle,
     // 动作
     initialize,
+    refreshCapabilities,
+    openLogin,
+    closeLogin,
+    signIn,
+    signOut,
     acceptFiles,
     clearFiles,
     setTarget,

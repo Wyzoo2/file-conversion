@@ -1,7 +1,14 @@
 import { computed, ref } from "vue";
-import { messages } from "./messages.js";
+import { messages as baseMessages } from "./messages.js";
+import { uiMessages } from "./ui.js";
 
 export const LANGUAGE_STORAGE_KEY = "flyingmouse.language.v1";
+
+// 新版界面文案（ui.js）覆盖旧文案里的同名 key，其余保持兼容。
+const messages = {
+  "zh-CN": { ...baseMessages["zh-CN"], ...uiMessages["zh-CN"] },
+  "en-US": { ...baseMessages["en-US"], ...uiMessages["en-US"] }
+};
 
 export function normalizeLanguage(value) {
   return String(value || "").toLowerCase().startsWith("zh") ? "zh-CN" : "en-US";

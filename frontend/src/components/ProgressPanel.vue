@@ -6,9 +6,9 @@ const { t, progressView } = useApp();
 
 <template>
   <div class="progress-panel" :class="progressView.type">
-    <div class="progress-header">
+    <div class="progress-head">
       <span>{{ progressView.label }}</span>
-      <span>{{ progressView.percent }}</span>
+      <b>{{ progressView.percent }}</b>
     </div>
     <div
       class="progress-track"
@@ -21,8 +21,8 @@ const { t, progressView } = useApp();
     >
       <div class="progress-fill" :style="{ width: progressView.width }"></div>
     </div>
-    <div v-if="progressView.detail" class="progress-details">{{ progressView.detail }}</div>
-    <div class="progress-summary">
+    <div v-if="progressView.detail" class="progress-detail">{{ progressView.detail }}</div>
+    <div class="progress-meta">
       <span>{{ progressView.batch }}</span>
       <span role="timer" aria-live="off">{{ progressView.elapsed }}</span>
     </div>

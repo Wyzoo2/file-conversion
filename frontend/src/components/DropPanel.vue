@@ -89,42 +89,52 @@ async function collectEntryFiles(entry, collected, onDirectoryName) {
 </script>
 
 <template>
-  <section class="drop-panel" :aria-label="t('upload.aria')">
-    <input ref="fileInput" type="file" class="sr-only" multiple @change="onFilePicked">
+  <div>
+    <input id="file-input" ref="fileInput" type="file" class="sr-only" multiple @change="onFilePicked">
     <input ref="folderInput" type="file" class="sr-only" webkitdirectory @change="onFolderPicked">
 
-    <button
-      class="drop-zone"
-      :class="{ dragging }"
-      type="button"
+    <div
+      class="dropzone"
+      :class="{ dragging, 'is-compact': state.files.length }"
+      role="button"
+      tabindex="0"
+      :aria-label="t('drop.aria')"
       :aria-disabled="String(state.isConverting)"
       @click="openFilePicker"
+      @keydown.enter.prevent="openFilePicker"
+      @keydown.space.prevent="openFilePicker"
       @dragover="onDragOver"
       @dragleave="onDragLeave"
       @drop="onDrop"
     >
-      <span class="mouse-stage" aria-hidden="true">
-        <img class="mouse-mascot" :src="app.mouseSrc()" :data-state="state.mouseState" alt="">
+      <span class="dropzone-icon" aria-hidden="true">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
+          stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 16V4" />
+          <path d="m7 9 5-5 5 5" />
+          <path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
+        </svg>
       </span>
-      <span class="drop-main">{{ t("upload.title") }}</span>
-      <span class="drop-sub">{{ app.dropHint.value }}</span>
-      <span class="drop-folder-line">
-        <button class="ghost-button" type="button" :disabled="state.isConverting" @click.stop="openFolderPicker">
-          {{ t("upload.chooseFolder") }}
+      <p class="dropzone-title">{{ t("drop.title") }}</p>
+      <p class="dropzone-sub">{{ app.dropHint.value }}</p>
+      <div class="dropzone-actions">
+        <button class="btn-primary btn-sm" type="button" :disabled="state.isConverting" @click.stop="openFilePicker">
+          {{ t("drop.pick") }}
         </button>
-      </span>
-    </button>
+        <button class="btn-ghost btn-sm" type="button" :disabled="state.isConverting" @click.stop="openFolderPicker">
+          {{ t("drop.folder") }}
+        </button>
+      </div>
+    </div>
 
-    <div v-if="state.files.length" class="file-strip">
-      <div>
+    <div v-if="state.files.length > 1" class="file-strip">
+      <div style="min-width: 0">
         <p class="file-name">{{ summary.name }}</p>
         <p class="file-meta">{{ summary.meta }}</p>
       </div>
-      <button class="ghost-button" type="button" :disabled="state.isConverting" @click="app.clearFiles()">
-        {{ t("action.clear") }}
-      </button>
     </div>
 
     <BatchList v-if="state.files.length" />
-  </section>
+    <div v-else class="empty-state" style="margin-top: 16px">{{ t("workspace.empty") }}</div>
+  </div>
 </template>
