@@ -58,3 +58,6 @@ output/
 *.msix
 *.blockmap
 latest.yml
+
+# ---------- 8. 本地工作文档（日报等，不入库）----------
+/docs/
