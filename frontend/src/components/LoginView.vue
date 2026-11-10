@@ -42,23 +42,45 @@ function continueAsGuest() {
 <template>
   <div class="auth">
     <aside class="auth-brand">
-      <div>
-        <div class="auth-brand-top">
-          <span class="brand-mark" aria-hidden="true">
-            <BrandMark :size="18" />
-          </span>
-          <div>
-            <b>{{ t("login.brand") }}</b>
-            <small>Cloud Convert</small>
-          </div>
+      <div class="auth-brand-top">
+        <span class="brand-mark" aria-hidden="true">
+          <BrandMark :size="18" />
+        </span>
+        <div>
+          <b>{{ t("login.brand") }}</b>
+          <small>Cloud Convert</small>
         </div>
+      </div>
 
-        <h2 style="margin-top: 40px">{{ t("login.sideT1") }}</h2>
+      <div class="auth-brand-mid">
+        <h2>{{ t("login.sideT1") }}</h2>
         <p>{{ t("login.sideD") }}</p>
 
         <ul class="auth-chips">
           <li v-for="chip in sideChips" :key="chip" class="auth-chip">{{ chip }}</li>
         </ul>
+
+        <div class="glass auth-ability">
+          <h3>{{ t("login.abilityTitle") }}</h3>
+          <div class="g-rows">
+            <div class="g-row">
+              <span>{{ t("login.sideF1") }}</span>
+              <b><i class="dot"></i>{{ t("login.abilityOn") }}</b>
+            </div>
+            <div class="g-row">
+              <span>{{ t("login.sideF2") }}</span>
+              <b><i class="dot"></i>{{ t("login.abilityOn") }}</b>
+            </div>
+            <div class="g-row">
+              <span>{{ t("login.sideF3") }}</span>
+              <b><i class="dot"></i>{{ t("login.abilityOn") }}</b>
+            </div>
+            <div class="g-row">
+              <span>{{ t("login.sideF4") }}</span>
+              <b><i class="dot"></i>{{ t("login.abilityOn") }}</b>
+            </div>
+          </div>
+        </div>
 
         <dl v-if="showStats" class="auth-stats">
           <div v-for="item in stats" :key="item.label">
@@ -69,9 +91,7 @@ function continueAsGuest() {
       </div>
 
       <div class="auth-brand-foot">
-        <span class="auth-side-feat">{{ t("login.sideF1") }}</span>
-        <span class="auth-side-feat">{{ t("login.sideF2") }}</span>
-        <span class="auth-side-feat">{{ t("login.sideF3") }}</span>
+        <span class="auth-side-feat">{{ t("login.footNote") }}</span>
       </div>
     </aside>
 

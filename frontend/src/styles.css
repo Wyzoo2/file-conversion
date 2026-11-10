@@ -75,15 +75,15 @@
   --sec: 72px;
   --header-h: 64px;
 
-  --f-2xs: 10.5px;
-  --f-xs: 11.5px;
-  --f-sm: 13px;
-  --f-md: 14px;
-  --f-base: 15px;
-  --f-lg: 16px;
-  --f-xl: 19px;
-  --f-2xl: 26px;
-  --f-3xl: 34px;
+  --f-2xs: 11.5px;
+  --f-xs: 12.5px;
+  --f-sm: 13.5px;
+  --f-md: 14.5px;
+  --f-base: 15.5px;
+  --f-lg: 17px;
+  --f-xl: 20px;
+  --f-2xl: 27px;
+  --f-3xl: 35px;
   --f-hero: 52px;
 
   --mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
@@ -1286,3 +1286,146 @@ select.select {
 @media (prefers-reduced-motion: reduce) {
   .toast-enter-active, .toast-leave-active { transition: none; }
 }
+
+/* ───────────── 15. 可读性增强（字号下沿 / 字重 / 对比 / 控件尺寸）─────────────
+   这些规则与前面同名选择器同权重、声明在后，因此统一优先生效。
+   原则：重要标签不低于 11.5px，正文不低于 13.5px，弱灰一律提到 --ink-3。 */
+
+.kicker { font-size: 11.5px; letter-spacing: 0.14em; color: var(--ink-3); }
+.kicker.on-dark { color: rgba(255, 255, 255, 0.6); }
+
+.brand-text b { font-size: 15.5px; }
+.brand-text small,
+.foot-brand small { font-size: 10px; letter-spacing: 0.16em; color: var(--ink-3); }
+.foot-brand b { font-size: 14px; }
+
+/* 顶部导航与语言 */
+.nav-link { font-size: 13.5px; padding: 7px 13px; }
+.lang-btn { font-size: 12.5px; height: 28px; }
+.btn-auth { height: 38px; font-size: 14px; }
+.user { font-size: 13.5px; }
+
+/* 首屏文案 */
+.lede { font-size: 15.5px; line-height: 1.95; color: #545b6a; }
+.hero-chip { font-size: 12.5px; }
+
+/* 指标条 */
+.stat { padding: 20px 24px; }
+.stat span { font-size: 11.5px; font-weight: 600; letter-spacing: 0.1em; color: var(--ink-3); }
+.stat b { font-size: 28px; }
+.stat b i { font-size: 12.5px; }
+
+/* 深色面板 */
+.panel-head { font-size: 11.5px; letter-spacing: 0.16em; color: rgba(255, 255, 255, 0.55); }
+.glass h3 { font-size: 11px; letter-spacing: 0.16em; color: rgba(255, 255, 255, 0.58); }
+.big-num span { font-size: 13px; color: rgba(255, 255, 255, 0.55); }
+.g-row { font-size: 13.5px; padding: 11px 0; }
+.g-row span { color: rgba(255, 255, 255, 0.74); }
+.g-row b { font-size: 13px; }
+.chips span { font-size: 11.5px; }
+.panel-foot { font-size: 12.5px; color: rgba(255, 255, 255, 0.56); }
+.panel-foot b { color: rgba(255, 255, 255, 0.88); }
+
+/* 面板标题 / 侧栏标签 */
+.panel-head-main { padding: 18px 24px; }
+.panel-title h2 { font-size: 17px; }
+.panel-title small { font-size: 12.5px; color: var(--ink-3); }
+.ws-main, .ws-side { padding: 24px; }
+.side-h { font-size: 14.5px; }
+.side-note,
+.field-hint,
+.matrix-note,
+.progress-detail,
+.progress-meta { font-size: 12.5px; line-height: 1.75; }
+.field > label,
+.field > .field-label,
+.auth-field > label {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--ink-2);
+}
+.select,
+.input { height: 40px; font-size: 14.5px; }
+.btn-primary,
+.btn-ghost { height: 42px; font-size: 14px; }
+.btn-sm { height: 34px; font-size: 13.5px; }
+.tag { font-size: 11.5px; padding: 3px 9px; }
+
+/* 队列与结果 */
+.queue-name { font-size: 14.5px; }
+.queue-meta { font-size: 12.5px; }
+.mini-btn { height: 28px; min-width: 28px; padding: 0 10px; font-size: 12px; border-radius: 7px; }
+.file-name { font-size: 14.5px; }
+.file-meta { font-size: 12.5px; }
+.dropzone-title { font-size: 15.5px; }
+.dropzone-sub { font-size: 13.5px; color: var(--ink-3); }
+.result-row { font-size: 13.5px; padding: 10px 0; }
+.result-row span { font-size: 12.5px; color: var(--ink-3); }
+.result-row b { font-size: 13.5px; }
+.status-box { font-size: 12.5px; line-height: 1.75; }
+.progress-head { font-size: 12.5px; }
+.progress-head b { font-size: 13px; }
+
+/* 能力表 */
+.matrix-table th { font-size: 11.5px; letter-spacing: 0.12em; padding: 12px 24px; }
+.matrix-table td { font-size: 13.5px; padding: 14px 24px; }
+.matrix-cat { font-size: 13.5px; }
+.ext-tag { font-size: 12px; padding: 2px 7px; }
+
+/* 步骤 / 页脚 */
+.step b { font-size: 17px; }
+.step p { font-size: 13.5px; line-height: 1.8; }
+.foot-links button { font-size: 13.5px; }
+.foot-note { font-size: 11.5px; color: var(--ink-3); }
+
+/* 登录页 */
+.auth-brand-top b { font-size: 15.5px; }
+.auth-brand-top small { font-size: 10px; }
+.auth-brand p { font-size: 14.5px; line-height: 1.85; }
+.auth-chip { font-size: 12px; padding: 4px 10px; }
+.auth-stats dt { font-size: 11.5px; color: rgba(255, 255, 255, 0.58); }
+.auth-stats dd { font-size: 28px; }
+.auth-brand-foot .auth-side-feat { font-size: 11.5px; }
+.auth-back { font-size: 12.5px; }
+.auth-form h1 { font-size: 30px; }
+.auth-sub { font-size: 14.5px; line-height: 1.8; }
+.auth-field input { height: 46px; font-size: 15px; }
+.check { font-size: 14px; }
+.auth-error { font-size: 12px; }
+.btn-submit { height: 48px; font-size: 15.5px; }
+.auth-guest { height: 44px; font-size: 14px; }
+.auth-demo { font-size: 11.5px; color: var(--ink-3); line-height: 1.75; }
+
+/* 其它 */
+.toast { font-size: 14px; padding: 12px 17px 12px 14px; }
+.menu-pop button { font-size: 13.5px; }
+.drawer-item { font-size: 15.5px; }
+.preview-eyebrow { font-size: 11px; }
+.preview-meta { font-size: 12.5px; }
+.preview-text { font-size: 12.5px; }
+.preview-fallback { font-size: 13.5px; }
+.sponsor-title,
+.foot-inner { font-size: 13.5px; }
+
+/* 登录页左栏底部的能力概览卡（与首屏深色面板同款语言） */
+.auth-ability {
+  width: 100%;
+  max-width: 420px;
+  padding: 18px 20px;
+}
+.auth-ability .g-rows { margin-top: 12px; }
+.auth-ability .g-row { padding: 10px 0; }
+.auth-ability .g-row span { color: rgba(255, 255, 255, 0.78); }
+.auth-ability .g-row b { color: var(--mint); font-size: 13px; }
+@media (max-width: 1000px) {
+  .auth-ability { display: none; }
+}
+
+/* 登录左栏三段式：顶部品牌 / 中间内容 / 底部说明，空隙均分 */
+.auth-brand { gap: 24px; }
+.auth-brand-mid { display: flex; flex-direction: column; }
+.auth-brand-mid h2 { margin: 0; }
+.auth-brand-mid p { margin-top: 14px; }
+.auth-ability { margin-top: 24px; }
+.auth-brand-foot { display: flex; align-items: center; gap: 14px; }

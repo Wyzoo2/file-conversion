@@ -113,7 +113,11 @@ export const uiMessages = {
     "login.sideD": "用云平台统一门户的账号登录，登录后即可使用全部转换能力。",
     "login.sideF1": "批量队列",
     "login.sideF2": "记住常用目标格式",
-    "login.sideF3": "转换结果可预览"
+    "login.sideF3": "转换结果可预览",
+    "login.sideF4": "引擎状态实时检测",
+    "login.abilityTitle": "能力概览",
+    "login.abilityOn": "支持",
+    "login.footNote": "云平台统一门户 · 单点登录",
   },
   "en-US": {
     "nav.workspace": "Workspace",
@@ -220,6 +224,10 @@ export const uiMessages = {
     "login.sideD": "Sign in with your cloud portal account to unlock every conversion capability.",
     "login.sideF1": "Batch queue",
     "login.sideF2": "Remembers your target format",
-    "login.sideF3": "Preview results first"
+    "login.sideF3": "Preview results first",
+    "login.sideF4": "Live engine status",
+    "login.abilityTitle": "What you get",
+    "login.abilityOn": "Included",
+    "login.footNote": "Cloud portal · single sign-on",
   }
 };
