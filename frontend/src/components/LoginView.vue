@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref } from "vue";
 import { useApp } from "../stores/app.js";
+import BrandMark from "./BrandMark.vue";
 
 const app = useApp();
 const { state, t, inputFormatCount, targetFormatCount, enginesReady, enginesTotal } = app;
@@ -44,11 +45,7 @@ function continueAsGuest() {
       <div>
         <div class="auth-brand-top">
           <span class="brand-mark" aria-hidden="true">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
-              stroke-linecap="round" stroke-linejoin="round">
-              <path d="M4 8h11l-3-3" />
-              <path d="M20 16H9l3 3" />
-            </svg>
+            <BrandMark :size="18" />
           </span>
           <div>
             <b>{{ t("login.brand") }}</b>

@@ -1,5 +1,6 @@
 <script setup>
 import { useApp } from "../stores/app.js";
+import BrandMark from "./BrandMark.vue";
 
 const app = useApp();
 const { t } = app;
@@ -26,7 +27,9 @@ function pickFiles() {
     <div class="wrap">
       <div class="foot-inner">
         <div class="foot-brand">
-          <span class="foot-mark" aria-hidden="true"></span>
+          <span class="foot-mark" aria-hidden="true">
+            <BrandMark :size="14" />
+          </span>
           <div>
             <b>{{ t("login.brand") }}</b>
             <small>Cloud Convert</small>

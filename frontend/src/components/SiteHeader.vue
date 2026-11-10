@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useApp } from "../stores/app.js";
+import BrandMark from "./BrandMark.vue";
 
 const app = useApp();
 const { state, t, language } = app;
@@ -86,11 +87,7 @@ onBeforeUnmount(() => {
   <header class="site-header" :class="{ 'is-scrolled': scrolled }">
     <div class="brand" @click="goHome">
       <span class="brand-mark" aria-hidden="true">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
-          stroke-linecap="round" stroke-linejoin="round">
-          <path d="M4 8h11l-3-3" />
-          <path d="M20 16H9l3 3" />
-        </svg>
+        <BrandMark :size="16" />
       </span>
       <span class="brand-text">
         <b>{{ t("login.brand") }}</b>

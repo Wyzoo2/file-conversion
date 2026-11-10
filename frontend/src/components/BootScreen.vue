@@ -1,5 +1,6 @@
 <script setup>
 import { useApp } from "../stores/app.js";
+import BrandMark from "./BrandMark.vue";
 
 const app = useApp();
 const { t } = app;
@@ -8,11 +9,7 @@ const { t } = app;
 <template>
   <div class="boot">
     <span class="brand-mark boot-mark" aria-hidden="true">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
-        stroke-linecap="round" stroke-linejoin="round">
-        <path d="M4 8h11l-3-3" />
-        <path d="M20 16H9l3 3" />
-      </svg>
+      <BrandMark :size="18" />
     </span>
     <p class="boot-text">{{ t("boot.checking") }}</p>
     <span class="boot-bar" aria-hidden="true"><i></i></span>
