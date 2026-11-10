@@ -11,6 +11,7 @@ import SiteFooter from "./components/SiteFooter.vue";
 import PreviewDrawer from "./components/PreviewDrawer.vue";
 import ToastHost from "./components/ToastHost.vue";
 import LoginView from "./components/LoginView.vue";
+import LibraryView from "./components/LibraryView.vue";
 import BootScreen from "./components/BootScreen.vue";
 
 const app = useApp();
@@ -26,6 +27,12 @@ onMounted(() => {
   <ToastHost />
   <BootScreen v-if="!state.auth.ready" />
   <LoginView v-else-if="state.auth.view === 'login'" />
+
+  <template v-else-if="state.route === 'files'">
+    <SiteHeader />
+    <LibraryView />
+    <SiteFooter />
+  </template>
 
   <template v-else>
     <SiteHeader />
@@ -43,6 +50,7 @@ onMounted(() => {
             </div>
             <div class="panel-actions">
               <span class="tag tag-neutral">{{ t("workspace.queue", { count: state.files.length }) }}</span>
+              <button class="mini-btn" type="button" @click="app.openLibrary()">{{ t("nav.files") }}</button>
               <button
                 class="mini-btn"
                 type="button"

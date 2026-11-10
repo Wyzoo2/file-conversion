@@ -9,6 +9,7 @@ import {
   fetchCapabilities as apiCapabilities, fetchTargets, localizedWarnings, postWithProgress,
   releaseResultIds, withToken,
   fetchAuthConfig, loginRequest, fetchMe, logoutRequest, fetchPreviewBlob, fetchPreviewText,
+  fetchFiles, deleteFile,
   setAuthToken, setUnauthorizedHandler
 } from "../lib/api.js";
 
@@ -100,6 +101,20 @@ export function targetFormatLabel(target, fileInfos) {
 }
 
 const state = reactive({
+  // 页面路由：workspace（转换工作台）| files（我的文件）
+  route: "workspace",
+  library: {
+    items: [],
+    total: 0,
+    usedBytes: 0,
+    retainDays: 30,
+    page: 1,
+    pageSize: 20,
+    totalPages: 1,
+    query: "",
+    loading: false,
+    error: ""
+  },
   capabilities: null,
   files: [],
   fileInfos: [],
@@ -1215,6 +1230,93 @@ async function initialize() {
     setStatus(() => error.message, "error");
     showToast(error.message || t("capabilityFailed"), "error");
   }
+
+  window.addEventListener("hashchange", syncRouteFromHash);
+  syncRouteFromHash();
+}
+
+/* ---------------- 转换文件列表 ---------------- */
+
+let libraryQueryTimer = null;
+
+/**
+ * 加载一页转换文件。
+ * @param {{ page?: number, query?: string }} [options]
+ */
+async function loadLibrary({ page = state.library.page, query = state.library.query } = {}) {
+  state.library.loading = true;
+  state.library.error = "";
+  try {
+    const data = await fetchFiles({
+      page,
+      pageSize: state.library.pageSize,
+      q: String(query || "").trim()
+    });
+    state.library.items = Array.isArray(data?.items) ? data.items : [];
+    state.library.total = Number(data?.total) || 0;
+    state.library.usedBytes = Number(data?.usedBytes) || 0;
+    state.library.retainDays = Number(data?.retainDays) || 30;
+    state.library.page = Number(data?.page) || page;
+    state.library.totalPages = Number(data?.totalPages) || 1;
+    state.library.pageSize = Number(data?.pageSize) || state.library.pageSize;
+    state.library.query = data?.query ?? String(query || "");
+  } catch (error) {
+    state.library.error = error?.message || t("files.errorDefault");
+    state.library.items = [];
+  } finally {
+    state.library.loading = false;
+  }
+}
+
+/** 搜索框输入：防抖 300ms 后从第一页重新查。 */
+function setLibraryQuery(value) {
+  state.library.query = value;
+  if (libraryQueryTimer) clearTimeout(libraryQueryTimer);
+  libraryQueryTimer = setTimeout(() => {
+    libraryQueryTimer = null;
+    void loadLibrary({ page: 1, query: value });
+  }, 300);
+}
+
+function goLibraryPage(page) {
+  const target = Math.min(Math.max(Number(page) || 1, 1), state.library.totalPages);
+  if (target === state.library.page || state.library.loading) return;
+  void loadLibrary({ page: target });
+}
+
+function openLibrary() {
+  if (state.auth.portal && !state.auth.user) {
+    openLogin(t("login.required"));
+    return;
+  }
+  state.route = "files";
+  if (window.location.hash !== "#/files") window.location.hash = "#/files";
+  void loadLibrary({ page: 1 });
+}
+
+function closeLibrary() {
+  state.route = "workspace";
+  if (window.location.hash && window.location.hash !== "#/") window.location.hash = "#/";
+}
+
+async function removeLibraryFile(id) {
+  await deleteFile(id);
+  showToast(t("files.deleted"), "success");
+  // 删掉当前页最后一条时回退一页，避免停在空页
+  const remaining = state.library.items.length - 1;
+  const page = remaining <= 0 && state.library.page > 1 ? state.library.page - 1 : state.library.page;
+  await loadLibrary({ page });
+}
+
+/** 地址栏 hash 与页面同步：#/files 看文件，其余回工作台。 */
+function syncRouteFromHash() {
+  if (window.location.hash !== "#/files") {
+    state.route = "workspace";
+    return;
+  }
+  if (state.auth.portal && !state.auth.user) return;
+  state.route = "files";
+  void loadLibrary({ page: 1 });
 }
 
 watch(() => state.target, () => {
@@ -1268,6 +1370,12 @@ export function useApp() {
     refreshCapabilities,
     openLogin,
     closeLogin,
+    openLibrary,
+    closeLibrary,
+    loadLibrary,
+    setLibraryQuery,
+    goLibraryPage,
+    removeLibraryFile,
     submitLogin,
     signOut,
     acceptFiles,

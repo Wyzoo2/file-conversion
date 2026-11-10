@@ -302,6 +302,80 @@ curl.exe -s -X POST http://127.0.0.1:5177/api/auth/login -H "Content-Type: appli
 curl.exe -s http://127.0.0.1:5177/api/capabilities -H "Authorization: Bearer <access_token>"
 ```
 
+### 文件保存（MinIO + MySQL）
+
+转换完成后，结果文件会自动保存到 MinIO，并把索引写入 MySQL，换一台电脑也能按账号下载。
+
+**用户表 `users`**：登录成功后自动写入，不用手工维护。
+
+| 字段 | 说明 |
+| --- | --- |
+| `id` | 门户 JWT 的 `sub`，与文件表、对象目录共用同一 ID |
+| `username` / `role` / `user_type` / `status` | 登录返回的账号信息 |
+| `enterprise_id` / `enterprise_role` | 企业账号才有 |
+| `first_login_at` / `last_login_at` / `login_count` | 首次登录、最近登录、累计次数 |
+| `last_seen_at` / `last_ip` | 最近请求时间与来源 IP（节流更新，10 分钟最多一次） |
+
+写入时机：登录成功时同步累加；已登录会话直接调接口时按 claims 兜底补写。
+写库失败只记日志，**不影响登录与转换**。
+
+| 项 | 说明 |
+| --- | --- |
+| 文件归属 | `files.user_id` **外键指向 `users.id`**（`ON DELETE RESTRICT`），每条记录必定对应一个真实登录过的账号 |
+| 虚拟用户 | 共享令牌模式统一记为 `users.id = 'shared'`（用户名「共享令牌」），保证外键始终成立 |
+| 保存前兜底 | 写文件记录前先 `ensureUser`，用户行不存在就先补登记，再插文件 |
+| 文件本体 | MinIO 桶 `file-conversion`，对象键为 `<userId>/<年>/<月>/<fileId>/<文件名>`（桶根，无前缀） |
+| 元数据 | MySQL `file_conversion.files`：账号、原名、大小、SHA-256、创建时间 |
+| 归属 | 门户 JWT 的 `sub` / `uname`；共享令牌记为 `shared` |
+| 保留期 | 默认 **30 天**（`FLYINGMOUSE_RETENTION_DAYS`），到期由后端定时任务删除数据库记录与 MinIO 对象 |
+| 删除 | **全部硬删除**：用户手动删除或到期清理都会同时删除对象与记录，没有回收站 |
+| 配额 | 默认每账号 5 GB，超限不保存但转换照常完成，响应带 `saveError: "QUOTA_EXCEEDED"` |
+| 失败回滚 | 索引写失败会删掉已上传的对象，不留孤儿文件 |
+| 降级 | MinIO 或 MySQL 不可用时只跳过保存，不影响转换 |
+
+**接口**（都需登录）：
+
+| 接口 | 作用 |
+| --- | --- |
+| `GET /api/files?page=1&pageSize=20&q=关键词` | 转换文件（分页 + 按文件名搜索，返回 `total` / `page` / `totalPages` / `usedBytes`） |
+| `GET /api/files/:id/download` | 302 跳 MinIO 预签名地址，不占后端带宽；`?disposition=inline` 用于预览 |
+| `GET /api/files/:id/preview?page=N` | PDF 第 N 页渲染成 PNG（poppler，110 DPI，按页缓存） |
+| `GET /api/files/:id/preview/meta` | PDF 页数（pdf-lib 读取，供前端渲染全部页面） |
+| `DELETE /api/files/:id` | 硬删除：删除对象 + 删除记录 |
+
+**命令行管理 MinIO**（不需要控制台）：
+
+```powershell
+node backend/scripts/storage-cli.js ls            # 我们的目录
+node backend/scripts/storage-cli.js ls /          # 整个桶
+node backend/scripts/storage-cli.js url <键>      # 10 分钟下载链接
+node backend/scripts/storage-cli.js put D:\a.pdf
+node backend/scripts/storage-cli.js rm <键>
+```
+
+配置见 `.env`（地址、桶、库名）与 `.env.local`（Access Key、数据库密码，已被 git 忽略）：
+
+```
+FLYINGMOUSE_S3_ENDPOINT / _BUCKET / _PREFIX
+FLYINGMOUSE_S3_ACCESS_KEY / _SECRET_KEY        ← .env.local
+FLYINGMOUSE_DB_HOST / _PORT / _NAME
+FLYINGMOUSE_DB_USER / _PASSWORD                ← .env.local
+FLYINGMOUSE_STORAGE_QUOTA_BYTES                ← 选填，默认 5 GB
+FLYINGMOUSE_S3_PUBLIC_ENDPOINT                 ← 选填，外网下载用的地址
+```
+
+> 首次启动会自动建库建表（`CREATE DATABASE IF NOT EXISTS` + `schema.sql`），无需手工执行 SQL。
+
+**前端「转换文件」页**：`#/files`，列出当前账号保存过的文件。
+
+| 入口 | 位置 |
+| --- | --- |
+| 工作台 | 面板标题右侧的「转换文件」按钮 |
+| 顶栏 | 右上角账号名下拉菜单第一项（不占用顶栏按钮位） |
+| 直达链接 | `http://<地址>/#/files` |
+
+页面用 **Element Plus**（按需注册组件，`el-table` / `el-input` / `el-pagination` / `el-dialog` / `el-button` / `el-tag` / `el-tooltip` / `el-alert`）。结构：顶部「‹ 返回工作台」+ 标题说明；工具栏为文件名搜索（防抖 300ms）；表格列为文件名（格式徽标）/ 类型 / 大小 / 转换时间 / 剩余（`el-tag`，≤3 天变黄）/ 操作；操作为三个图标按钮——预览（眼睛）、下载、删除（垃圾桶，`ElMessageBox` 弹框二次确认，**硬删除不可恢复**）；表尾为分页（默认每页 20 条，「第 X-Y 条，共 N 条」）；翻页/搜索用 `v-loading` 遮罩，不闪空。预览弹层按 MIME 分流：图片 / PDF / 视频 / 音频 / 文本（前 20KB），其他格式提示下载。PDF 由后端用 poppler **逐页渲染成 PNG**（`GET /api/files/:id/preview?page=N`），前端拿到总页数后一次性渲染所有 `img` 并交给浏览器原生懒加载，滚动才请求对应页——整份文档都能看，不依赖浏览器内置 PDF 阅读器；页数来自 `GET /api/files/:id/preview/meta`（pdf-lib 读取，最多渲染 300 页）。渲染失败时前端回退到 iframe。预览请求走 `?disposition=inline`，避免被当成附件下载。
+
 关闭门户（`FLYINGMOUSE_PORTAL_URL=off`）时，前端不弹登录页，登录按钮只提供「直接进入」。
 
 ## 测试

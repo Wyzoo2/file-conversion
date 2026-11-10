@@ -31,6 +31,14 @@ const {
 const {
   portalEnabled, portalUrl, verifyAccessToken, login: portalLogin, logout: portalLogout
 } = require("./core/portal-auth.js");
+const minio = require("./storage/minio.js");
+const { execFile } = require("node:child_process");
+const { promisify } = require("node:util");
+const execFileAsync = promisify(execFile);
+const { saveConversionResult, savingEnabled } = require("./storage/save-result.js");
+const database = require("./database/index.js");
+const filesRepo = require("./database/files-repo.js");
+const usersRepo = require("./database/users-repo.js");
 const ownedTasks = require("./core/owned-tasks.js");
 const { createProgressHttpLifecycle, reportConversionProgress } = require("./core/conversion-progress.js");
 const { cancellationError, throwIfCanceled } = require("./core/conversion-cancellation.js");
@@ -511,6 +519,8 @@ async function requireAuthToken(req, res, next) {
       const result = await verifyAccessToken(supplied);
       if (result.ok) {
         req.portalClaims = result.claims;
+        // 已登录会话的兜底落库（节流，不影响响应）
+        if (database.dbConfigured()) void usersRepo.touchFromClaims(result.claims, req);
         return next();
       }
       rejectUnauthorized(res, result.message, result.code);
@@ -630,6 +640,11 @@ app.post("/api/auth/login", express.json({ limit: "64kb" }), async (req, res) =>
     const succeeded = (raw.code === undefined || raw.code === 0) && typeof payload.access_token === "string" && payload.access_token;
     if (status === 200 && succeeded) {
       logger.info(`Portal login ok: ${username}`);
+      // 登录成功即落库（用户表）；失败只记日志，不影响登录
+      if (database.dbConfigured() && payload.user) {
+        usersRepo.recordLogin(payload.user, req)
+          .catch((error) => logger.warn(`写入用户表失败: ${error.code || error.message}`));
+      }
       res.json({ access_token: payload.access_token, expires_in: payload.expires_in, user: payload.user });
       return;
     }
@@ -707,6 +722,272 @@ app.post("/api/auth/logout", async (req, res) => {
   }
   res.json({ ok: true });
 });
+
+/* ---------------- 已保存文件（MinIO + MySQL） ---------------- */
+
+function storageUserId(req) {
+  const claims = req.portalClaims;
+  return claims ? (claims.sub ?? "shared") : "shared";
+}
+
+// 转换成功后把结果存到 MinIO 并写索引；失败只影响“是否已保存”。
+async function persistResult(req, meta) {
+  if (!savingEnabled()) return {};
+  const result = await saveConversionResult(req, meta);
+  if (result.saved) {
+    logger.info(`Saved to storage: ${meta.name} (fileId=${result.fileId})`);
+    return { saved: true, savedFileId: result.fileId, savedDownloadUrl: `/api/files/${result.fileId}/download` };
+  }
+  logger.warn(`Not saved: ${meta.name} reason=${result.reason}`);
+  return { saved: false, saveError: result.reason };
+}
+
+function storageUnavailable(res) {
+  res.status(503).json({
+    error: "文件存储未启用：需要配置 MinIO 与 MySQL（见 .env / .env.local）。",
+    errorCode: "STORAGE_DISABLED"
+  });
+}
+
+// 我的文件列表：分页 + 按文件名搜索
+app.get("/api/files", async (req, res) => {
+  if (!savingEnabled()) return storageUnavailable(res);
+  try {
+    const page = Math.max(Number(req.query?.page) || 1, 1);
+    const pageSize = Math.min(Math.max(Number(req.query?.pageSize) || 20, 1), 100);
+    const query = String(req.query?.q || "").trim().slice(0, 100);
+    const retainDays = retentionDays();
+    const result = await filesRepo.listFiles(storageUserId(req), { page, pageSize, query });
+    res.json({
+      total: result.total,
+      usedBytes: result.usedBytes,
+      page: result.page,
+      pageSize: result.pageSize,
+      totalPages: result.totalPages,
+      query: result.query,
+      retainDays,
+      items: result.items.map((item) => {
+        const created = new Date(item.created_at).getTime();
+        const expires = created + retainDays * 24 * 3600 * 1000;
+        return {
+          ...item,
+          sizeBytes: Number(item.size_bytes),
+          expiresAt: new Date(expires).toISOString(),
+          daysLeft: Math.max(0, Math.ceil((expires - Date.now()) / (24 * 3600 * 1000))),
+          downloadUrl: `/api/files/${item.id}/download`
+        };
+      })
+    });
+  } catch (error) {
+    logger.error("列出已保存文件失败", error);
+    res.status(503).json({ error: "读取文件索引失败。", errorCode: "STORAGE_UNAVAILABLE" });
+  }
+});
+
+// 下载：302 到 MinIO 预签名地址，不经过后端带宽
+app.get("/api/files/:id/download", async (req, res) => {
+  if (!savingEnabled()) return storageUnavailable(res);
+  try {
+    const file = await filesRepo.findFile(storageUserId(req), String(req.params.id));
+    if (!file) {
+      res.status(404).json({ error: "文件不存在或不属于当前账号。", errorCode: "FILE_NOT_FOUND" });
+      return;
+    }
+    // ?disposition=inline 供预览使用（浏览器内显示），默认附件下载
+    const inline = String(req.query?.disposition || "").toLowerCase() === "inline";
+    const url = await minio.signedDownloadUrl(file.object_key, {
+      downloadName: file.name,
+      inline,
+      expiresIn: Number(process.env.FLYINGMOUSE_S3_URL_TTL || 600)
+    });
+    res.redirect(302, url);
+  } catch (error) {
+    logger.error("生成下载地址失败", error);
+    res.status(503).json({ error: "生成下载地址失败。", errorCode: "STORAGE_UNAVAILABLE" });
+  }
+});
+
+// PDF 预览：按页渲染成 PNG（poppler），前端滚动懒加载，整份文档都能看
+const PREVIEW_IMAGE_DIR = path.join(RUNTIME_DIR, "file-previews");
+const PREVIEW_MAX_PAGES = 300;
+// 超过这个体积就不做逐页渲染（整个 PDF 要先落到临时盘），提示用户下载查看
+const PREVIEW_MAX_BYTES = Number(process.env.FLYINGMOUSE_PREVIEW_MAX_BYTES) || 200 * 1024 * 1024;
+
+async function ensureLocalPdf(file) {
+  await fsp.mkdir(PREVIEW_IMAGE_DIR, { recursive: true });
+  const pdfPath = path.join(PREVIEW_IMAGE_DIR, `${file.id}.pdf`);
+  if (!fs.existsSync(pdfPath)) {
+    await minio.downloadToFile(file.object_key, pdfPath);
+  }
+  return pdfPath;
+}
+
+async function pdfPageCount(file) {
+  const pdfPath = await ensureLocalPdf(file);
+  try {
+    const document = await PDFDocument.load(await fsp.readFile(pdfPath), { ignoreEncryption: true });
+    return Math.min(Math.max(document.getPageCount(), 1), PREVIEW_MAX_PAGES);
+  } catch {
+    // 加密或损坏的 PDF 只尝试首页
+    return 1;
+  }
+}
+
+async function renderPdfPage(file, pageNumber) {
+  await fsp.mkdir(PREVIEW_IMAGE_DIR, { recursive: true });
+  const imagePath = path.join(PREVIEW_IMAGE_DIR, `${file.id}-p${pageNumber}.png`);
+  if (fs.existsSync(imagePath)) return imagePath;
+  const pdfPath = await ensureLocalPdf(file);
+  await execFileAsync(PDFTOPPM_PATH, [
+    "-png", "-f", String(pageNumber), "-l", String(pageNumber), "-r", "110",
+    "-singlefile", pdfPath, path.join(PREVIEW_IMAGE_DIR, `${file.id}-p${pageNumber}`)
+  ], { timeout: 60000 });
+  return imagePath;
+}
+
+/** 预览缓存按小时过期（可随时重新生成，不占长期空间）。 */
+async function cleanupPreviewCache({ maxAgeMs = 60 * 60 * 1000 } = {}) {
+  const cutoff = Date.now() - maxAgeMs;
+  const names = await fsp.readdir(PREVIEW_IMAGE_DIR).catch(() => []);
+  await Promise.all(names.map(async (name) => {
+    const full = path.join(PREVIEW_IMAGE_DIR, name);
+    const stat = await fsp.stat(full).catch(() => null);
+    if (stat && stat.mtimeMs < cutoff) {
+      await fsp.rm(full, { force: true, recursive: true }).catch(() => {});
+    }
+  }));
+}
+
+// 同时渲染的 PDF 页数上限，避免多个请求各起一个 pdftoppm 把 CPU 打满
+const PREVIEW_RENDER_LIMIT = Math.max(Number(process.env.FLYINGMOUSE_PREVIEW_CONCURRENCY) || 2, 1);
+let previewRenderActive = 0;
+
+async function withPreviewSlot(task) {
+  while (previewRenderActive >= PREVIEW_RENDER_LIMIT) {
+    await new Promise((resolve) => setTimeout(resolve, 80));
+  }
+  previewRenderActive += 1;
+  try {
+    return await task();
+  } finally {
+    previewRenderActive -= 1;
+  }
+}
+
+function isPdfFile(file) {
+  return String(file.mime_type || "").includes("pdf") || String(file.ext || "").toLowerCase() === "pdf";
+}
+
+// PDF 页数（前端据此渲染全部页面）
+app.get("/api/files/:id/preview/meta", async (req, res) => {
+  if (!savingEnabled()) return storageUnavailable(res);
+  try {
+    const file = await filesRepo.findFile(storageUserId(req), String(req.params.id));
+    if (!file) {
+      res.status(404).json({ error: "文件不存在或不属于当前账号。", errorCode: "FILE_NOT_FOUND" });
+      return;
+    }
+    if (!isPdfFile(file)) {
+      res.json({ kind: "unsupported", pages: 0 });
+      return;
+    }
+    if (Number(file.size_bytes) > PREVIEW_MAX_BYTES) {
+      res.json({ kind: "too-large", pages: 0, sizeBytes: Number(file.size_bytes) });
+      return;
+    }
+    const pages = await pdfPageCount(file);
+    res.json({ kind: "pdf", pages, truncated: pages >= PREVIEW_MAX_PAGES });
+  } catch (error) {
+    logger.warn("读取 PDF 页数失败", error);
+    res.status(500).json({ error: "读取页数失败。", errorCode: "PREVIEW_FAILED" });
+  }
+});
+
+// PDF 单页图片；?page=N 默认第 1 页
+app.get("/api/files/:id/preview", async (req, res) => {
+  if (!savingEnabled()) return storageUnavailable(res);
+  try {
+    const file = await filesRepo.findFile(storageUserId(req), String(req.params.id));
+    if (!file) {
+      res.status(404).json({ error: "文件不存在或不属于当前账号。", errorCode: "FILE_NOT_FOUND" });
+      return;
+    }
+    if (!isPdfFile(file)) {
+      res.status(415).json({ error: "仅 PDF 支持图片预览。", errorCode: "PREVIEW_UNSUPPORTED" });
+      return;
+    }
+    if (Number(file.size_bytes) > PREVIEW_MAX_BYTES) {
+      res.status(413).json({ error: "文件过大，暂不支持在线预览。", errorCode: "PREVIEW_TOO_LARGE" });
+      return;
+    }
+    const total = await pdfPageCount(file);
+    const page = Math.min(Math.max(Number(req.query?.page) || 1, 1), total);
+    const imagePath = await withPreviewSlot(() => renderPdfPage(file, page));
+    res.type("png").setHeader("Cache-Control", "private, max-age=600");
+    res.sendFile(imagePath);
+  } catch (error) {
+    logger.warn("生成 PDF 预览失败", error);
+    res.status(500).json({ error: "生成预览失败。", errorCode: "PREVIEW_FAILED" });
+  }
+});
+// 删除：硬删除，对象和索引一起移除
+app.delete("/api/files/:id", async (req, res) => {
+  if (!savingEnabled()) return storageUnavailable(res);
+  try {
+    const userId = storageUserId(req);
+    const file = await filesRepo.findFile(userId, String(req.params.id));
+    if (!file) {
+      res.status(404).json({ error: "文件不存在或不属于当前账号。", errorCode: "FILE_NOT_FOUND" });
+      return;
+    }
+    await minio.removeObject(file.object_key).catch((error) => logger.warn("删除对象失败", error));
+    await filesRepo.hardDelete(userId, String(req.params.id));
+    logger.info(`File deleted by user: ${file.name} (${file.id})`);
+    res.json({ ok: true, id: String(req.params.id) });
+  } catch (error) {
+    logger.error("删除文件失败", error);
+    res.status(503).json({ error: "删除失败。", errorCode: "STORAGE_UNAVAILABLE" });
+  }
+});
+
+/* ---------------- 过期清理（硬删除） ---------------- */
+
+function retentionDays() {
+  const value = Number(process.env.FLYINGMOUSE_RETENTION_DAYS);
+  return Number.isFinite(value) && value > 0 ? value : 30;
+}
+
+let retentionTimer = null;
+
+/**
+ * 清理超过保留期的文件：先删 MinIO 对象，再删数据库记录。
+ * 单次最多处理 200 条，避免一次扫太多。
+ */
+async function purgeExpiredFiles() {
+  if (!savingEnabled()) return 0;
+  const days = retentionDays();
+  let removed = 0;
+  try {
+    const rows = await filesRepo.findExpired(days, 200);
+    for (const row of rows) {
+      await minio.removeObject(row.object_key).catch((error) => logger.warn(`清理对象失败 ${row.object_key}`, error));
+      await filesRepo.deleteById(row.id);
+      removed += 1;
+    }
+    if (removed) logger.info(`Retention: removed ${removed} file(s) older than ${days} days`);
+  } catch (error) {
+    logger.warn(`过期清理失败: ${error.code || error.message}`);
+  }
+  return removed;
+}
+
+function startRetentionTimer() {
+  if (retentionTimer) return;
+  // 启动后先跑一次，之后每小时一次
+  purgeExpiredFiles().catch(() => {});
+  retentionTimer = setInterval(() => { purgeExpiredFiles().catch(() => {}); }, 60 * 60 * 1000);
+  retentionTimer.unref?.();
+}
 
 function resourceErrorPayload(error) {
   return {
@@ -848,6 +1129,16 @@ app.post("/api/convert-images-to-pdf", assertTrustedRequest, conversionProgress.
     if (req.aborted || res.destroyed) throw cancellationError();
     const registered = registerDownload(outputPath, downloadName, mimeType);
     logger.info(`Images-to-PDF succeeded: "${downloadName}"`);
+    const saved = await persistResult(req, {
+      filePath: outputPath,
+      name: downloadName,
+      mimeType,
+      sourceName: combinedName,
+      sourceExt: "images",
+      targetExt: "pdf",
+      kind: "images-to-pdf",
+      sizeBytes: previewSize
+    });
     conversionProgress.outputReady(req);
     res.json({
       ok: true,
@@ -855,6 +1146,7 @@ app.post("/api/convert-images-to-pdf", assertTrustedRequest, conversionProgress.
       category: "image",
       mimeType,
       ...registered,
+      ...saved,
       previewSize
     });
   } catch (error) {
@@ -909,6 +1201,16 @@ app.post("/api/merge-pdfs", assertTrustedRequest, conversionProgress.begin, uplo
     if (req.aborted || res.destroyed) throw cancellationError();
     const registered = registerDownload(outputPath, downloadName, mimeType);
     logger.info(`Merge-PDFs succeeded: "${downloadName}"`);
+    const saved = await persistResult(req, {
+      filePath: outputPath,
+      name: downloadName,
+      mimeType,
+      sourceName: combinedName,
+      sourceExt: "pdf",
+      targetExt: "pdf",
+      kind: "merge-pdfs",
+      sizeBytes: previewSize
+    });
     conversionProgress.outputReady(req);
     res.json({
       ok: true,
@@ -916,6 +1218,7 @@ app.post("/api/merge-pdfs", assertTrustedRequest, conversionProgress.begin, uplo
       category: "pdf",
       mimeType,
       ...registered,
+      ...saved,
       previewSize
     });
   } catch (error) {
@@ -1137,6 +1440,16 @@ app.post("/api/convert", assertTrustedRequest, conversionProgress.begin, upload.
       payload.warnings = [...(payload.warnings || []), experimentalInputWarning(inputExt)];
     }
     logger.info(`Convert succeeded: "${originalName}" -> ${downloadName} (${requestedTarget})`);
+    Object.assign(payload, await persistResult(req, {
+      filePath: outputPath,
+      name: downloadName,
+      mimeType,
+      sourceName: originalName,
+      sourceExt: inputExt,
+      targetExt: requestedTarget,
+      kind: "file",
+      sizeBytes: previewSize
+    }));
     conversionProgress.outputReady(req);
     res.json(payload);
   } catch (error) {
@@ -1344,11 +1657,27 @@ async function startServer(port = DEFAULT_PORT, options = {}) {
 
   logger.info(`Server starting (host: ${host}, runtime dir: ${RUNTIME_DIR}, engines: ffmpeg=${FFMPEG_PATH}, libreoffice=${LIBREOFFICE_PATH}, poppler=${PDFTOPPM_PATH}, tessdata=${TESSDATA_PATH})`);
   if (!cleanupTimer) {
-    cleanupTimer = setInterval(() => cleanupOldFiles(), 1000 * 60 * 20);
+    cleanupTimer = setInterval(() => {
+      cleanupOldFiles().catch(() => {});
+      cleanupPreviewCache().catch(() => {});
+    }, 1000 * 60 * 20);
     cleanupTimer.unref();
   }
   // 启动时回收历史实例遗留的 runtime 目录（fire-and-forget，失败不影响启动）。
   purgeStaleRuntimeDirs().catch(() => {});
+
+  // 文件保存能力（MinIO + MySQL）：可选，失败只记日志，不影响转换。
+  if (savingEnabled()) {
+    database.initSchema()
+      .then(() => logger.info(`Database ready: ${database.dbConfig().host}:${database.dbConfig().port}/${database.dbConfig().database}`))
+      .catch((error) => logger.warn(`Database unavailable (文件不会保存): ${error.code || error.message}`));
+    minio.health()
+      .then((info) => logger.info(`Object storage ready: ${info.endpoint}/${info.bucket}/${info.prefix}`))
+      .catch((error) => logger.warn(`Object storage unavailable (文件不会保存): ${error.name || error.message}`));
+    startRetentionTimer();
+  } else {
+    logger.info("File storage disabled (需要 FLYINGMOUSE_S3_* 与 FLYINGMOUSE_DB_USER)");
+  }
 
   return new Promise((resolve, reject) => {
     const server = app.listen(port, host, () => {

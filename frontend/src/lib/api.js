@@ -152,6 +152,26 @@ export async function fetchMe() {
   return response.json();
 }
 
+/* ---------------- 我的文件（MinIO + MySQL） ---------------- */
+
+/** 已保存文件列表；带 total / usedBytes / retainDays / items。 */
+export async function fetchFiles({ page = 1, pageSize = 20, q = "" } = {}) {
+  const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+  if (q) params.set("q", q);
+  const response = await authFetch(`/api/files?${params.toString()}`, { cache: "no-store" });
+  if (!response.ok) throw responseError(await parseResponse(response), response.status);
+  return response.json();
+}
+
+/** 删除一条已保存文件（后端硬删除，对象一并移除）。 */
+export async function deleteFile(id) {
+  const response = await authFetch(`/api/files/${encodeURIComponent(id)}`, { method: "DELETE" });
+  if (!response.ok) throw responseError(await parseResponse(response), response.status);
+  return response.json();
+}
+
+
+
 export async function logoutRequest() {
   try {
     await authFetch("/api/auth/logout", { method: "POST" });

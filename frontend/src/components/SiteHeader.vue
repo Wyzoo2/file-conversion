@@ -12,7 +12,6 @@ const userMenuOpen = ref(false);
 const activeSection = ref("workspace");
 
 const user = computed(() => state.auth.user);
-const avatarText = computed(() => (user.value?.username || "?").charAt(0).toUpperCase());
 
 const navItems = computed(() => [
   { id: "workspace", label: t("nav.workspace") },
@@ -56,6 +55,12 @@ function goHome() {
 function signOut() {
   userMenuOpen.value = false;
   app.signOut();
+}
+
+function openFiles() {
+  menuOpen.value = false;
+  userMenuOpen.value = false;
+  app.openLibrary();
 }
 
 onMounted(() => {
@@ -114,12 +119,23 @@ onBeforeUnmount(() => {
 
       <template v-if="user">
         <div class="user-menu" @click.stop>
-          <button class="user-trigger" type="button" @click="userMenuOpen = !userMenuOpen">
-            <span class="avatar">{{ avatarText }}</span>
+          <button
+            class="user-trigger"
+            type="button"
+            :aria-label="user.username"
+            :aria-expanded="userMenuOpen"
+            @click="userMenuOpen = !userMenuOpen"
+          >
             <span class="user">{{ user.username }}</span>
+            <svg class="user-caret" :class="{ open: userMenuOpen }" viewBox="0 0 24 24" width="13" height="13"
+              fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6" />
+            </svg>
           </button>
           <div v-if="userMenuOpen" class="menu-pop">
+            <button type="button" @click="openFiles">{{ t("nav.files") }}</button>
             <button type="button" @click="goSection('workspace')">{{ t("nav.workspace") }}</button>
+            <span class="menu-sep" aria-hidden="true"></span>
             <button type="button" class="danger" @click="signOut">{{ t("auth.logout") }}</button>
           </div>
         </div>

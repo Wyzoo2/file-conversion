@@ -335,27 +335,30 @@ select.select {
 
 .user-menu { position: relative; }
 .user-trigger {
-  display: flex; align-items: center; gap: 7px;
-  padding: 4px 10px 4px 4px;
+  display: flex; align-items: center; gap: 6px;
+  height: 36px;
+  padding: 0 10px;
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   background: var(--surface);
   box-shadow: var(--sh-1);
   cursor: pointer;
+  transition: border-color .18s, background .18s;
 }
 .user-trigger:hover { border-color: var(--line-strong); }
-.avatar {
-  width: 24px; height: 24px;
-  border-radius: 7px;
-  background: var(--brand);
-  color: #fff;
-  display: grid;
-  place-items: center;
-  font-size: var(--f-2xs);
-  font-weight: 700;
-  flex-shrink: 0;
+.user-trigger:focus-visible { outline: 2px solid var(--brand, #1d3bd6); outline-offset: 2px; }
+.user-caret { color: var(--ink-4, #8b93a7); transition: transform .18s; }
+.user-caret.open { transform: rotate(180deg); }
+.user {
+  font-size: var(--f-sm);
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.user { font-size: var(--f-sm); font-weight: 600; color: var(--ink); white-space: nowrap; }
+.menu-sep { height: 1px; margin: 4px 6px; background: var(--line); }
 .menu-pop {
   position: absolute;
   right: 0;
