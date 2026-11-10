@@ -1,7 +1,6 @@
 <script setup>
 import { onBeforeUnmount, onMounted } from "vue";
 import { useApp } from "../stores/app.js";
-import { withToken } from "../lib/api.js";
 
 const app = useApp();
 const { state, t } = app;
@@ -45,14 +44,14 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
       <img
         v-else-if="state.preview.kind === 'image'"
         class="preview-image"
-        :src="withToken(state.preview.result.previewUrl)"
+        :src="state.preview.src"
         :alt="state.preview.result.fileName"
       >
 
       <iframe
         v-else-if="state.preview.kind === 'pdf'"
         class="preview-frame"
-        :src="withToken(state.preview.result.previewUrl)"
+        :src="state.preview.src"
         :title="state.preview.result.fileName"
       ></iframe>
 
@@ -61,7 +60,7 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
         class="preview-audio"
         controls
         preload="metadata"
-        :src="withToken(state.preview.result.previewUrl)"
+        :src="state.preview.src"
       ></audio>
 
       <video
@@ -69,7 +68,7 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
         class="preview-video"
         controls
         preload="metadata"
-        :src="withToken(state.preview.result.previewUrl)"
+        :src="state.preview.src"
       ></video>
 
       <pre v-else-if="state.preview.kind === 'text'" class="preview-text">{{ state.preview.text }}</pre>

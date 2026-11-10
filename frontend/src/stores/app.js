@@ -8,7 +8,7 @@ import { initTheme, setTheme, themePreference } from "../lib/theme.js";
 import {
   fetchCapabilities as apiCapabilities, fetchTargets, localizedWarnings, postWithProgress,
   releaseResultIds, withToken,
-  fetchAuthConfig, loginRequest, fetchMe, logoutRequest,
+  fetchAuthConfig, loginRequest, fetchMe, logoutRequest, fetchPreviewBlob, fetchPreviewText,
   setAuthToken, setUnauthorizedHandler
 } from "../lib/api.js";
 
@@ -114,7 +114,7 @@ const state = reactive({
   status: { render: () => t("status.ready"), type: "" },
   mouseState: "upload",
   workflowStep: "select",
-  preview: { open: false, result: null, kind: null, text: "", loading: false, error: "", meta: "" },
+  preview: { open: false, result: null, kind: null, src: "", text: "", loading: false, error: "", meta: "" },
   options: {
     textEncoding: "auto",
     videoCodec: "h264",
@@ -965,31 +965,64 @@ function saveAllResults() {
 
 const PREVIEW_KINDS = ["image", "pdf", "audio", "video", "text"];
 
+// 预览用的 object URL 需要显式释放，否则 blob 会一直占着内存。
+let previewObjectUrl = "";
+
+function releasePreviewObjectUrl() {
+  if (!previewObjectUrl) return;
+  try { URL.revokeObjectURL(previewObjectUrl); } catch { /* 忽略 */ }
+  previewObjectUrl = "";
+}
+
 async function openPreview(result) {
   if (!result) return;
+  releasePreviewObjectUrl();
+
+  const kind = PREVIEW_KINDS.includes(result.previewKind) ? result.previewKind : null;
   state.preview = {
     open: true,
     result,
-    kind: PREVIEW_KINDS.includes(result.previewKind) ? result.previewKind : null,
+    kind,
+    src: "",
     text: "",
-    loading: result.previewKind === "text",
+    loading: Boolean(kind),
     error: "",
     meta: `${result.mimeType || "application/octet-stream"} · ${formatSize(result.previewSize || 0)}`
   };
   document.body.classList.add("preview-open");
-  if (state.preview.kind !== "text") return;
-  if ((result.previewSize || 0) > 2 * 1024 * 1024) {
-    state.preview.kind = null;
+  if (!kind) {
     state.preview.loading = false;
-    state.preview.error = t("preview.tooLarge");
     return;
   }
+
+  // 文本：直接取字符串，限制 2 MB
+  if (kind === "text") {
+    if ((result.previewSize || 0) > 2 * 1024 * 1024) {
+      state.preview.kind = null;
+      state.preview.loading = false;
+      state.preview.error = t("preview.tooLarge");
+      return;
+    }
+    try {
+      const text = await fetchPreviewText(result.previewUrl);
+      if (!state.preview.open || state.preview.result !== result) return;
+      state.preview.text = text;
+    } catch (error) {
+      if (!state.preview.open || state.preview.result !== result) return;
+      state.preview.error = t("preview.failed", { message: error.message || "unknown" });
+    } finally {
+      if (state.preview.result === result) state.preview.loading = false;
+    }
+    return;
+  }
+
+  // 图片 / PDF / 音视频：带 Bearer 取回二进制，再转成 object URL 给 <img>/<iframe>/<audio>/<video>
   try {
-    const response = await fetch(result.previewUrl);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const text = await response.text();
+    const blob = await fetchPreviewBlob(result.previewUrl);
     if (!state.preview.open || state.preview.result !== result) return;
-    state.preview.text = text;
+    const objectUrl = URL.createObjectURL(blob);
+    previewObjectUrl = objectUrl;
+    state.preview.src = objectUrl;
   } catch (error) {
     if (!state.preview.open || state.preview.result !== result) return;
     state.preview.error = t("preview.failed", { message: error.message || "unknown" });
@@ -1000,7 +1033,8 @@ async function openPreview(result) {
 
 function closePreview() {
   if (!state.preview.open) return;
-  state.preview = { open: false, result: null, kind: null, text: "", loading: false, error: "", meta: "" };
+  releasePreviewObjectUrl();
+  state.preview = { open: false, result: null, kind: null, src: "", text: "", loading: false, error: "", meta: "" };
   document.body.classList.remove("preview-open");
 }
 

@@ -160,6 +160,29 @@ export async function logoutRequest() {
   }
 }
 
+/* ---------------- 预览（必须带鉴权头，不能把令牌放进查询参数） ---------------- */
+
+// /previews/:id 不接受查询参数（带 ? 会被后端判为未找到），因此用 fetch 带 Bearer 取回再转 blob。
+export async function fetchPreviewBlob(pathname) {
+  const response = await authFetch(pathname, { cache: "no-store" });
+  if (!response.ok) {
+    const error = new Error(`HTTP ${response.status}`);
+    error.status = response.status;
+    throw error;
+  }
+  return response.blob();
+}
+
+export async function fetchPreviewText(pathname) {
+  const response = await authFetch(pathname, { cache: "no-store" });
+  if (!response.ok) {
+    const error = new Error(`HTTP ${response.status}`);
+    error.status = response.status;
+    throw error;
+  }
+  return response.text();
+}
+
 /* ---------------- 其余 API ---------------- */
 
 export async function parseResponse(response) {
