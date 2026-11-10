@@ -42,7 +42,7 @@ function goFormats() {
   <section class="hero wrap">
     <div class="hero-copy">
       <p class="kicker">{{ t("intro.kicker") }}</p>
-      <h1>{{ t("intro.t1") }}<br>{{ t("intro.t2") }}<em>{{ t("intro.t3") }}</em></h1>
+      <h1>{{ t("intro.t1") }}<br>{{ t("intro.t2") }}{{ t("intro.glue") }}<em>{{ t("intro.t3") }}</em></h1>
       <p class="lede">{{ t("intro.lede") }}</p>
       <div class="cta">
         <button class="btn-primary" type="button" @click="pickFiles">{{ t("intro.ctaPrimary") }}</button>
