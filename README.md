@@ -1,12 +1,18 @@
-# 飞鼠格式 · 网页版（FlyingMouse Web）
+# 云转换 · 网页版（Cloud Convert Web）
 
-从 [`flyingmouse-format`](https://github.com/LaoFeng-mouse/flyingmouse-format) 0.8.4 抽离并重构的**纯网页版**：Vue 3 前端 + Node 后端 + 内置原生转换引擎。一个 Node 进程 + 浏览器即可使用，无 Electron。
+Vue 3 前端 + Node 后端 + 内置原生转换引擎的**网页版**文件转换服务：一个 Node 进程 + 浏览器即可使用，无需安装桌面软件。
+
+- 仓库：<https://github.com/Wyzoo2/file-conversion>
+- 前端：Vue 3 + Vite，单页应用，纯前端不含转换逻辑
+- 后端：Node.js（Express）API，负责上传、转换、下载与鉴权
+- 引擎：9 组原生转换引擎，随发布物以 `engines.zip` 提供
+- 登录：接入云平台统一门户（可关闭）
 
 ## 快速开始
 
 > 首次从 git 克隆、需要完整步骤（含引擎包放置与验证）见 **[START.md](START.md)**。
 
-**所有命令都在项目根目录执行**（`E:\code\file-conversion`），前后端分开启动，两个终端：
+**所有命令都在项目根目录执行**。前后端分开启动，两个终端：
 
 ```powershell
 # 首次：安装前后端依赖
@@ -22,7 +28,7 @@ npm run dev
 #   ➜  Network: http://192.168.1.10:5173/
 ```
 
-打开 Vite 打印的 **Network** 地址即可；同一个网络里的同事也用它。
+打开 Vite 打印的 **Local**（自己用）或 **Network**（同一网络里的同事用）地址即可。
 
 要求 **Node.js ≥ 22.13.0**。
 
@@ -39,22 +45,22 @@ npm run dev
 
 其它要点：
 
-- Vite 已把 `/api`、`/downloads`、`/previews` 代理到 `http://127.0.0.1:5177`，因此**后端不需要暴露到局域网**
+- Vite 已把 `/api`、`/downloads`、`/previews` 代理到 `http://127.0.0.1:5177`，因此**后端默认只监听回环地址**
 - 换后端地址：`$env:VITE_BACKEND="http://192.168.1.10:5177"` 后再 `npm run dev`
 - 首次启动若没有 `engines/`，会先解压项目根的 `engines.zip`（约 85 秒）
 
 ### 生产构建
 
 ```powershell
-npm run build    # 产物在 frontend/dist
+npm run build    # 产物在 frontend/dist（约 0.2 MB）
 ```
 
-把 `frontend/dist` 交给 Nginx / OSS 等静态托管，后端只跑 API（详见「部署方式」）。
+把 `frontend/dist` 交给 Nginx / 对象存储静态托管，后端只跑 API（详见「部署方式」）。
 
-### 转换引擎（自动解压，不依赖外部仓库）
+## 转换引擎（自动解压，不依赖外部仓库）
 
-`engines/` 解压后 3.3 GB，其中 9 个单文件超过 100 MB，无法入库，因此以 **本地归档**
-`engines.zip`（约 1.2 GB）随发布物提供。归档由本项目自行打包，**不依赖任何第三方仓库**。
+`engines/` 解压后约 3.14 GB，其中 9 个单文件超过 100 MB，无法入库，因此以**本地归档**
+`engines.zip` 随发布物提供。归档由本项目自行打包，**不依赖任何第三方仓库**。
 
 | 行为 | 说明 |
 | --- | --- |
@@ -67,22 +73,34 @@ npm run build    # 产物在 frontend/dist
 解压成功后会写一份 `engines.archive.json` 收据（归档大小、修改时间、解压时间），便于排查
 “引擎到底是不是从归档来的”。
 
-#### 开源分发：引擎放不进 git 怎么办
+| 引擎目录 | 用途 |
+| --- | --- |
+| `libreoffice/` | doc/xls/ppt 互转、md → docx/pdf |
+| `pandoc/` | Markdown 与各类文档互转 |
+| `poppler/` | PDF 页面渲染、文本抽取 |
+| `ffmpeg/` | 音视频与图片编码 |
+| `tessdata/` | OCR 文字识别 |
+| `qpdf/` | PDF 加密 / 解密 |
+| `dcraw/` | 相机 RAW 原片 |
+| `docengine/` | 原生 PDF → Word 版式引擎 |
+| `docstructure/` | 扫描件高级 PDF → Word/Excel |
 
-Git 单文件上限 100 MB、仓库体积建议控制在 1 GB 内，而引擎解压后 3.2 GB、压缩后 1.6 GB，
+#### 引擎放不进 git 怎么办
+
+Git 单文件上限 100 MB、仓库体积建议控制在 1 GB 内，而引擎解压后 3.14 GB、压缩后 1.7 GB，
 **注定不能进仓库**。可选方案：
 
 | 方案 | 成本 | 适合 | 主要限制 |
 | --- | --- | --- | --- |
 | **对象存储直链**（推荐） | 约 0.1 元/GB/月 + 流量 | 面向国内用户 | 需要账号与直链 |
 | GitHub Release 附件 | 免费 | 面向海外/有代理 | 单文件 ≤ 2 GB；国内直连慢 |
-| Git LFS | 免费额度 1 GB，超出付费 | 不想外包 | 1.6 GB 已超免费额度；克隆需装 LFS |
+| Git LFS | 免费额度 1 GB，超出付费 | 不想外包 | 1.7 GB 已超免费额度；克隆需装 LFS |
 | 网盘分享 | 免费 | 完全零成本 | 无直链、需客户端、限速 |
 
-本项目用**单个归档 `engines.zip`**（约 1.6 GB）：
+本项目用**单个归档 `engines.zip`**（约 1.7 GB）：
 
 1. 把 `engines.zip` 上传到对象存储 / Release 附件 / 网盘，得到一个下载地址；
-2. 在 README 或 Release 说明里给出该地址；
+2. 在本 README 或 Release 说明里给出该地址；
 3. 用户下载后放到项目根目录，直接启动即可——**服务首次启动会自动解压到 `engines/`**，
    不需要额外的还原命令。
 
@@ -103,16 +121,16 @@ npm --prefix backend run pack:engines -- --force # 覆盖已有归档
 
 > 若只是本机自用，`engines/` 目录存在时不会再看 `engines.zip`；删掉 `engines/` 重启即可重新解压。
 
-### 部署方式
+## 部署方式
 
 前后端始终分开，分两个场景：
 
 | 场景 | 前端 | 后端 | 说明 |
 | --- | --- | --- | --- |
-| **开发 / 内网共享** | Vite dev server（`0.0.0.0:5173`） | API（`127.0.0.1:5177`） | Vite 代理 `/api`，同事打开 Vite 的 Network 地址 |
+| **开发 / 联调** | Vite dev server（`0.0.0.0:5173`） | API（`127.0.0.1:5177`） | Vite 代理 `/api`，同事打开 Vite 的 Network 地址 |
 | **生产 / 服务器** | `npm run build` 后的静态站 | API（`0.0.0.0:5177`） | 需要 CORS 白名单，或用 Nginx 反代成同源 |
 
-#### 开发 / 内网共享
+#### 开发 / 联调
 
 两个终端，见上方「快速开始」。要点：
 
@@ -123,8 +141,8 @@ npm --prefix backend run pack:engines -- --force # 覆盖已有归档
   ➜  Network: http://192.168.1.10:5173/
   ```
 
-- 同事在浏览器打开 **Network** 那一行即可，他们不需要装 Node、不需要访问你的后端端口
-- `/api`、`/downloads`、`/previews` 由 Vite 代理到 `http://127.0.0.1:5177`，所以**后端保持回环监听**，不用暴露
+- 同事在浏览器打开 **Network** 那一行即可，他们不需要装 Node、不需要访问后端端口
+- `/api`、`/downloads`、`/previews` 由 Vite 代理到 `http://127.0.0.1:5177`，所以**后端保持回环监听**
 - 后端换了端口或换到另一台机器：
 
   ```powershell
@@ -132,7 +150,7 @@ npm --prefix backend run pack:engines -- --force # 覆盖已有归档
   npm --prefix frontend run dev
   ```
 
-- 想让同网络的人**直接调用 API**（不经 Vite）时，才需要 `FLYINGMOUSE_LAN=1`：
+- 想让别人**直接调用 API**（不经 Vite）时，才需要 `FLYINGMOUSE_LAN=1`：
 
   ```powershell
   $env:FLYINGMOUSE_LAN="1"
@@ -147,10 +165,10 @@ npm --prefix backend run pack:engines -- --force # 覆盖已有归档
 npm --prefix frontend ci
 npm --prefix frontend run build      # 产物 frontend/dist
 
-# 后端：只跑 API，对局域网/服务器开放
+# 后端：只跑 API，对外提供服务
 $env:FLYINGMOUSE_HOST="0.0.0.0"
 $env:FLYINGMOUSE_AUTH_TOKEN="换成你自己的长随机串"
-$env:FLYINGMOUSE_CORS_ORIGINS="http://files.example.internal"   # 前端所在来源，逗号分隔
+$env:FLYINGMOUSE_CORS_ORIGINS="http://files.example.com"   # 前端所在来源，逗号分隔
 node backend/src/server.js
 ```
 
@@ -162,7 +180,7 @@ $env:VITE_API_BASE="http://192.168.1.10:5177"
 npm --prefix frontend run build
 
 # 方式二：运行时指定（同一份 dist 可指向不同后端）
-# http://files.example.internal/?api=http://192.168.1.10:5177&token=你的令牌
+# http://files.example.com/?api=http://192.168.1.10:5177&token=你的令牌
 ```
 
 `?api=` 与 `?token=` 可以只带一个：只连后端就带 `api`，只鉴权就带 `token`。
@@ -172,14 +190,14 @@ npm --prefix frontend run build
 ```nginx
 server {
   listen 80;
-  server_name files.example.internal;
+  server_name files.example.com;
 
   location / {
     root /var/www/file-conversion;      # frontend/dist 的内容
     try_files $uri /index.html;
   }
 
-  location /api/      { proxy_pass http://127.0.0.1:5177; }
+  location /api/       { proxy_pass http://127.0.0.1:5177; }
   location /downloads/ { proxy_pass http://127.0.0.1:5177; }
   location /previews/  { proxy_pass http://127.0.0.1:5177; }
 }
@@ -187,10 +205,10 @@ server {
 
 此时前后端同源，**不需要**配 `FLYINGMOUSE_CORS_ORIGINS`，令牌也可交由网关处理。
 
-### 访问控制与运行行为
+## 访问控制与运行行为
 
-后端默认只监听本机（`127.0.0.1`），因为 Vite 代理是在本机发起的，**不需要把后端暴露到局域网**。
-只有在希望别人直接调用 API、或把后端部署到另一台机器/服务器时，才需要开放监听。
+后端默认只监听本机（`127.0.0.1`），因为 Vite 代理是在本机发起的。只有在希望别人直接调用 API、
+或把后端部署到另一台机器/服务器时，才需要开放监听。
 
 ```powershell
 # 仅本机（前后端分离开发的默认形态）
@@ -200,11 +218,13 @@ node backend/src/server.js
 $env:FLYINGMOUSE_LAN="1"
 node backend/src/server.js
 
-# 内网 + 访问令牌（更稳妥）
+# 开放访问 + 访问令牌（更稳妥）
 $env:FLYINGMOUSE_LAN="1"
 $env:FLYINGMOUSE_AUTH_TOKEN="换成你自己的长随机串"
 node backend/src/server.js
 ```
+
+> 环境变量名以后端实际读取的 `FLYINGMOUSE_*` 为准（后端代码既有命名）；下表变量名请照抄。
 
 | 环境变量 | 默认 | 说明 |
 | --- | --- | --- |
@@ -214,8 +234,10 @@ node backend/src/server.js
 | `FLYINGMOUSE_PORTAL_URL` | `http://192.168.9.222:3000` | 云平台统一门户地址；设为空 / `off` 可关闭门户登录 |
 | `FLYINGMOUSE_CORS_ORIGINS` | 空 | 允许跨域的前端来源，逗号分隔；`*` 表示任意来源。留空 = 只允许同源 |
 | `FLYINGMOUSE_SERVE_FRONTEND` | `0` | 默认纯 API；设 `1` 时后端同时托管 `frontend/dist`（单进程形态，可选） |
+| `FLYINGMOUSE_RUNTIME_DIR` | 系统临时目录 | 上传件与转换产物的存放目录。**建议设为固定目录**（如 `%LOCALAPPDATA%\CloudConvert\runtime`），避免被清理程序删掉 |
 | `FLYINGMOUSE_ALLOW_INSECURE_REMOTE` | 空 | 非回环地址且无令牌时默认拒绝启动；设 `1` 可显式放行（`FLYINGMOUSE_LAN=1` 已隐含此项） |
 | `FLYINGMOUSE_ALLOW_MULTI_INSTANCE` | 空 | 设 `1` 跳过单实例锁 |
+| `PORT` | `5177` | 后端端口 |
 
 **配置写在项目根的 `.env`，该文件随仓库提交**（只放非敏感项，如门户地址、端口）。
 令牌之类的私密配置写到 `.env.local`，它不会被提交。优先级：真实环境变量 > `.env` > 代码内置默认值。
@@ -235,24 +257,33 @@ npm start
 | 预检请求 | 白名单来源的 `OPTIONS` 直接回 204，并带 `Access-Control-Allow-*` |
 | 单实例锁 | 默认只允许一个实例；第二个实例提示 `已有实例在运行（PID x）` 并退出 |
 | 优雅退出 | `Ctrl+C` 会停止本次实例登记的子进程、关闭端口、清理独占临时目录并释放锁 |
-| 临时目录 | 每个实例独占 `%TEMP%\flyingmouse-format-runtime-<pid>`，多开时不会互相清理上传件与产物 |
+| 临时目录 | 每个实例独占一个运行目录；用 `FLYINGMOUSE_RUNTIME_DIR` 固定下来可避免被系统清理 |
 
-> 对外暴露前请注意：这是一个**无用户体系**的文件转换服务。请至少启用令牌，
-> 需要更强的隔离就把服务放进内网或反向代理后面。
+## 门户登录
 
-### 接入云平台统一门户登录（可选）
-
-设置门户地址即启用账号登录，接入的是 `http://192.168.9.222:3000` 那套 cloud-portal：
+后端把云平台统一门户的账号体系接进来，前端已完成接入：**门户开启时强制登录**，未登录不会渲染工作台。
 
 ```powershell
-$env:FLYINGMOUSE_PORTAL_URL="http://192.168.9.222:3000"
+# .env 已写好默认门户地址，直接启动即可
+npm start
+# → Portal auth enabled: http://192.168.9.222:3000
+```
+
+换门户地址、或本地调试时关闭登录：
+
+```powershell
+$env:FLYINGMOUSE_PORTAL_URL="http://其它地址:3000"   # 换门户
+$env:FLYINGMOUSE_PORTAL_URL="off"                    # 关闭登录，免登录直接用
 npm start
 ```
 
 | 行为 | 说明 |
 | --- | --- |
-| 登录 | `POST /api/auth/login` `{ "username": "...", "password": "..." }` → 由本服务转发门户，返回 `access_token`（RS256，默认 2 小时） |
-| 后续请求 | 请求头 `Authorization: Bearer <access_token>`；下载与预览这类无法加头的请求可用 `?token=` |
+| 入口判断 | 前端启动先调 `GET /api/auth/config`，`portal: true` 时进入登录页 |
+| 登录 | 前端调 `POST /api/auth/login`，后端转发门户，返回 `access_token`（RS256，默认 2 小时） |
+| 令牌存储 | 勾选「记住我」存 `localStorage`，否则存 `sessionStorage`；刷新时用 `/api/auth/me` 校验 |
+| 后续请求 | 请求头 `Authorization: Bearer <access_token>`；下载与预览这类无法加头的请求用 `?token=` |
+| 401 处理 | 任意接口返回 401 → 清空令牌、回到登录页并提示「登录已过期」 |
 | 验签方式 | 用门户 `/.well-known/jwks.json` **本地验签**，不逐次回源；公钥缓存 10 分钟，遇到未知 `kid` 自动刷新一次 |
 | 错误透传 | 门户业务码原样返回：`2003` 账号或密码错误、`2004` 账号被禁用 |
 | 当前身份 | `GET /api/auth/me` → `{ id, username, role, user_type, exp }` |
@@ -271,11 +302,9 @@ curl.exe -s -X POST http://127.0.0.1:5177/api/auth/login -H "Content-Type: appli
 curl.exe -s http://127.0.0.1:5177/api/capabilities -H "Authorization: Bearer <access_token>"
 ```
 
-**前端登录页暂未接入**（本次只改后端）：启用门户后，所有 `/api/*`、`/downloads/*`、`/previews/*`
-都需要 `Authorization: Bearer <token>`，浏览器端未带令牌会收到 401。
-接入方只需要：调 `/api/auth/login` 拿 `access_token`，之后每个请求带上它，收到 401 就回登录页。
+关闭门户（`FLYINGMOUSE_PORTAL_URL=off`）时，前端不弹登录页，登录按钮只提供「直接进入」。
 
-### 测试
+## 测试
 
 ```powershell
 npm --prefix backend test
@@ -285,7 +314,7 @@ npm --prefix backend test
 能力接口、目标查询、真实转换（Markdown→DOCX/PDF、PDF→PNG）、下载、临时目录隔离、优雅退出。
 缺少对应引擎的用例会自动跳过，不会假装通过。
 
-### 重新打包引擎归档
+## 重新打包引擎归档
 
 发布新版本前如果引擎有变动：
 
@@ -296,7 +325,7 @@ npm --prefix backend run pack:engines -- --force # 覆盖已有归档
 
 脚本会先校验 9 项关键文件齐全，再调用系统 `tar` 打包，并打印压缩比。
 
-### 重建后端依赖（可选）
+## 重建后端依赖（可选）
 
 `backend/node_modules`（236 MB）是**可从锁文件完整重建**的：
 
@@ -309,8 +338,7 @@ npm --prefix backend run verify:patches   # 校验 3 份 ExcelJS 兼容补丁
 兼容修复（流式管道返回值、ZIP 元数据顺序、XML 结束检查）应用到新装依赖上，并按
 SHA-256 逐份校验；摘要不符会直接失败而不是静默继续。
 
-> 上游还有一份 `temp/rimraf` 补丁，属 electron-builder 工具链专用；网页版不含该工具链，
-> 因此规则集为三份 ExcelJS 补丁。
+> 规则集为三份 ExcelJS 补丁，不含与桌面打包工具链相关的补丁。
 
 ## 目录结构
 
@@ -319,33 +347,37 @@ file-conversion/
 ├── frontend/                  Vue 3 前端（自包含）
 │   ├── index.html             Vite 入口
 │   ├── package.json           前端独立依赖：vue / vite / @vitejs/plugin-vue
-│   ├── vite.config.js
-│   ├── public/assets/         鼠鼠状态图、图标、收款码（原样发布到 /assets）
+│   ├── vite.config.js         /api、/downloads、/previews 代理到后端
+│   ├── public/assets/         favicon.svg（原样发布到 /assets）
 │   ├── src/
 │   │   ├── main.js            挂载 Vue 应用
-│   │   ├── App.vue            页面骨架
-│   │   ├── styles.css         全部样式（浅色 / 深色 / 跟随系统）
+│   │   ├── App.vue            页面骨架与登录门禁
+│   │   ├── styles.css         全部样式（设计 token 集中在此）
 │   │   ├── components/
-│   │   │   ├── TopBar.vue         品牌区、外观、语言、引擎健康
-│   │   │   ├── WorkflowSteps.vue  四步流程指示
+│   │   │   ├── SiteHeader.vue     顶栏：品牌、导航、语言、账号菜单
+│   │   │   ├── IntroPanel.vue     首屏：文案 + 引擎状态面板 + 指标条
 │   │   │   ├── DropPanel.vue      拖放区、文件选择、文件夹选择
 │   │   │   ├── BatchList.vue      队列条目（排序 / 空白页 / 预览 / 保存）
 │   │   │   ├── ControlPanel.vue   目标格式与全部转换选项
 │   │   │   ├── ProgressPanel.vue  进度、耗时、失败计数
 │   │   │   ├── FormatMatrix.vue   能力格式表
+│   │   │   ├── StepsBand.vue      使用步骤
+│   │   │   ├── SiteFooter.vue     页脚
 │   │   │   ├── PreviewDrawer.vue  结果预览抽屉
-│   │   │   ├── LoginView.vue      门户登录卡片
-│   │   │   └── SponsorWidget.vue  打赏组件
+│   │   │   ├── LoginView.vue      门户登录页
+│   │   │   ├── BootScreen.vue     鉴权检查过渡页
+│   │   │   └── ToastHost.vue      全局轻提示
 │   │   ├── stores/app.js      全部状态与动作（reactive + computed）
 │   │   ├── lib/               api / format / preferences / theme
+│   │   ├── directives/        v-reveal 滚动入场
 │   │   └── i18n/              中英文案与翻译函数
 │   └── dist/                  构建产物（npm run build 生成，不入库）
 │
 ├── backend/                   Node 后端（自包含：源码 + 依赖 + 补丁 + 测试）
-│   ├── src/                   入口与 57 个转换/运行时模块（见下）
+│   ├── src/                   入口与 60 个转换/运行时模块（见下）
 │   ├── scripts/               依赖补丁应用校验、引擎归档打包
 │   ├── tests/                 node:test 用例（鉴权、锁、转换、退出）
-│   ├── patches/               3 份 ExcelJS 兼容补丁规则 + 上游许可与说明
+│   ├── patches/               3 份 ExcelJS 兼容补丁规则与说明
 │   ├── package.json           后端依赖清单（postinstall 自动打补丁）
 │   ├── package-lock.json      锁定精确版本，可 npm ci 完整重建
 │   └── node_modules/          后端运行时依赖（236 MB，可重建）
@@ -353,10 +385,10 @@ file-conversion/
 │   └── src 内部结构：
 │       ├── server.js          入口：路由、能力检测、上传预算、下载登记、优雅退出
 │       ├── config.js          引擎路径解析、格式能力表
-│       ├── core/      (11)    utils、logger、resource-policy、upload-budget、
-│       │                      conversion-cancellation、conversion-progress、
-│       │                      owned-tasks、desktop-shutdown、zip-util、
-│       │                      instance（监听/令牌/单实例锁）、engine-archive（自解压）
+│       ├── core/      (13)    utils、logger、resource-policy、upload-budget、env（.env 加载）、
+│       │                      portal-auth（门户登录）、instance（监听/令牌/单实例锁）、
+│       │                      conversion-cancellation、conversion-progress、owned-tasks、
+│       │                      desktop-shutdown、zip-util、engine-archive（自解压）
 │       ├── pdf/        (21)   pdf.js、pdf-classifier、pdf-table-*、pdf-structure-*、
 │       │                      pdf-office-docx/xlsx、pdf-native-*、pdf-inline-*、pdfjs
 │       ├── office/     (6)    office-convert/engine/process/quality/readiness/runtime
@@ -367,8 +399,8 @@ file-conversion/
 │       ├── media/      (2)    media、subtitles
 │       └── ofd/        (2)    ofd-convert、ofd-renderer
 │
-├── engines.zip                引擎归档（1.6 GB，不入库，首次启动自动解压）
-├── engines/                   解压后的原生引擎（3.2 GB，由归档生成，不入库）
+├── engines.zip                引擎归档（约 1.7 GB，不入库，首次启动自动解压）
+├── engines/                   解压后的原生引擎（3.14 GB，由归档生成，不入库）
 └── README.md
 ```
 
@@ -376,12 +408,12 @@ file-conversion/
 
 ```powershell
 cd frontend
-npm install          # 首次
+npm ci               # 首次
 npm run dev          # Vite 开发服务器，/api 代理到 127.0.0.1:5177
-npm run build        # 产出 dist/，后端立即生效
+npm run build        # 产出 dist/
 ```
 
-后端只服务 `frontend/dist`。该目录不存在时，首页返回 503 并显示构建命令，`/api/*` 不受影响。
+前端是纯静态应用，构建产物可直接交给任意静态服务器；后端不参与前端构建。
 
 ## 支持的转换
 
@@ -405,6 +437,10 @@ npm run build        # 产出 dist/，后端立即生效
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
+| GET | `/api/auth/config` | 公开：是否启用门户登录 |
+| POST | `/api/auth/login` | 公开：账号密码登录，返回 `access_token` |
+| GET | `/api/auth/me` | 当前身份（需登录） |
+| POST | `/api/auth/logout` | 登出并吊销门户会话（需登录） |
 | GET | `/api/capabilities` | 引擎与格式能力总表 |
 | POST | `/api/targets` | 按扩展名查可选目标 |
 | POST | `/api/convert` | 单文件转换（multipart） |
@@ -420,31 +456,30 @@ npm run build        # 产出 dist/，后端立即生效
 curl.exe -F "file=@报告.docx" -F "targetFormat=pdf" http://127.0.0.1:5177/api/convert
 ```
 
-## 与桌面版的差异
+## 运行形态
 
-| 项目 | 桌面版（Electron） | 本网页版 |
+| 项目 | 单进程（`FLYINGMOUSE_SERVE_FRONTEND=1`） | 前后端分离（默认） |
 | --- | --- | --- |
-| 保存文件 | 系统保存对话框，记住上次目录 | 浏览器下载，由浏览器下载目录决定 |
-| 偏好持久化 | `userData/settings.json` | 浏览器 `localStorage` |
-| 诊断报告导出 | 有 | 无（日志在 `%TEMP%\flyingmouse-format-debug.log`） |
-| Agent skill 接入 | 有 | 无 |
-| Office 引擎缓存 | Store 只读目录复制到可写缓存 | 不需要，直接读 `engines/libreoffice` |
-| 单实例锁 | 有 | 无 |
-| 转换能力 | 全部 | **完全相同** |
+| 前端 | 后端托管 `frontend/dist` | Vite dev server 或静态托管 |
+| 访问入口 | `http://<host>:5177/` | 前端地址（Vite 或 Nginx） |
+| 跨域 | 同源，无需 CORS | 需要 `FLYINGMOUSE_CORS_ORIGINS` 或同源反代 |
+| 升级前端 | 重新 build 后刷新 | 换静态产物即可 |
+| 适用 | 单机自用、演示 | 多环境、独立部署 |
 
 ## 安全与部署
 
-- 服务**只监听 `127.0.0.1`**，供本机浏览器使用。
-- 所有写接口校验 `Origin`/`Referer` 必须严格等于 `http://127.0.0.1:<本次端口>`，跨站请求返回 `403`。
-- **没有任何身份认证**。若要给局域网或公网访问，必须自行改造：改监听地址 + 重写 Origin 白名单 + 加认证 + 按会话隔离临时目录。
+- 默认只监听 `127.0.0.1`；对局域网/公网开放需显式设置 `FLYINGMOUSE_LAN` 或 `FLYINGMOUSE_HOST`。
+- 所有写接口校验 `Origin`/`Referer`：同源或 CORS 白名单内的来源才放行，其余 `403`。
+- 鉴权支持两种凭据：云平台门户令牌（推荐）或共享令牌 `FLYINGMOUSE_AUTH_TOKEN`，任一通过即可。
+- 对外部署时请至少启用门户登录或共享令牌；需要更强隔离时把服务放在反向代理后面。
 
 ## 体积与瘦身
 
 | 目录 | 体积 |
 | --- | ---: |
-| `engines/` | 3.1 GB |
-| `backend/` | 237 MB（源码 1 MB + 依赖 236 MB，可重建） |
-| `frontend/` | 42 MB（源码 2 MB + 构建依赖 38 MB；`dist` 不入库） |
+| `engines/` | 3.14 GB |
+| `backend/` | 237 MB（源码约 1 MB + 依赖 236 MB，可重建） |
+| `frontend/` | 取决于是否安装构建依赖；`dist` 约 0.2 MB |
 
 不需要某些格式时可以删除对应引擎（功能会自动降级，`/api/capabilities` 会如实反映）：
 
@@ -459,6 +494,8 @@ curl.exe -F "file=@报告.docx" -F "targetFormat=pdf" http://127.0.0.1:5177/api/
 
 保留 `ffmpeg`(217 MB) + `poppler`(105 MB) + `tessdata`(5 MB) 即可覆盖图片、文本、PDF、音视频、字幕、电子书，约 **437 MB**。
 
-## 来源
+## 仓库
 
-源码来自 `flyingmouse-format` 0.8.4（提交 `f7d9eab`）：后端转换逻辑原样保留（仅调整引擎与静态目录路径），前端由原生 JS 重写为 Vue 3 单页应用。
+- 本项目仓库：<https://github.com/Wyzoo2/file-conversion>
+- 维护：后端转换逻辑与前端实现均在本仓库维护；前端为 Vue 3 单页应用
+- 许可与第三方依赖许可见 `backend/patches/` 与各依赖自带的 LICENSE 文件

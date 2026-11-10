@@ -7,19 +7,22 @@ import {
 import { initTheme, setTheme, themePreference } from "../lib/theme.js";
 import {
   fetchCapabilities as apiCapabilities, fetchTargets, localizedWarnings, postWithProgress,
-  releaseResultIds, withToken
+  releaseResultIds, withToken,
+  fetchAuthConfig, loginRequest, fetchMe, logoutRequest,
+  setAuthToken, setUnauthorizedHandler
 } from "../lib/api.js";
 
-/* ---------------- 本地登录态（仅前端演示，不请求后端） ---------------- */
+/* ---------------- 登录态（门户签发的 access token） ---------------- */
 
-const SESSION_KEY = "flyingmouse.session.v1";
+const SESSION_KEY = "flyingmouse.session.v2";
 
 function readSession() {
   try {
     const raw = sessionStorage.getItem(SESSION_KEY) || localStorage.getItem(SESSION_KEY);
     const parsed = JSON.parse(raw || "null");
-    if (parsed && typeof parsed.username === "string" && parsed.username) {
-      return { username: parsed.username };
+    if (parsed && typeof parsed.token === "string" && parsed.token) {
+      const user = parsed.user && typeof parsed.user === "object" ? parsed.user : null;
+      return { token: parsed.token, user };
     }
   } catch {
     // 读取失败按未登录处理
@@ -27,10 +30,10 @@ function readSession() {
   return null;
 }
 
-function writeSession(user, { remember = true } = {}) {
+function writeSession(session, { remember = true } = {}) {
   try {
-    if (user) {
-      const payload = JSON.stringify(user);
+    if (session?.token) {
+      const payload = JSON.stringify({ token: session.token, user: session.user || null });
       if (remember) {
         localStorage.setItem(SESSION_KEY, payload);
         sessionStorage.removeItem(SESSION_KEY);
@@ -46,6 +49,9 @@ function writeSession(user, { remember = true } = {}) {
     // 持久化失败不影响本次会话
   }
 }
+
+const restoredSession = readSession();
+if (restoredSession?.token) setAuthToken(restoredSession.token);
 
 // 与后端 /api/capabilities 的 tools 字段一一对应
 const ENGINE_KEYS = ["ffmpeg", "libreoffice", "pandoc", "poppler", "ocr", "pdf", "pdfStructure", "sharp"];
@@ -108,7 +114,6 @@ const state = reactive({
   status: { render: () => t("status.ready"), type: "" },
   mouseState: "upload",
   workflowStep: "select",
-  sponsorOpen: false,
   preview: { open: false, result: null, kind: null, text: "", loading: false, error: "", meta: "" },
   options: {
     textEncoding: "auto",
@@ -130,10 +135,21 @@ const state = reactive({
     run: null
   },
   preferences: readPreferences(),
+  toast: { open: false, id: 0, message: "", type: "error" },
   auth: {
     // workspace | login
     view: "workspace",
-    user: readSession()
+    user: restoredSession?.user || null,
+    token: restoredSession?.token || "",
+    remember: true,
+    pending: false,
+    error: "",
+    // 后端是否启用门户登录（/api/auth/config 的结果）
+    portal: false,
+    portalUrl: "",
+    ready: false,
+    // 强制登录：门户开启时未登录一律停在登录页（无游客入口）
+    bootError: ""
   }
 });
 
@@ -988,14 +1004,39 @@ function closePreview() {
   document.body.classList.remove("preview-open");
 }
 
-/* ---------------- 登录（纯前端演示，不接后端） ---------------- */
+/* ---------------- 轻提示（toast） ---------------- */
 
-function openLogin() {
+const toastTimer = { handle: null, seq: 0 };
+
+function showToast(message, type = "error", { duration = 3800 } = {}) {
+  const text = String(message || "").trim();
+  if (!text) return;
+  toastTimer.seq += 1;
+  state.toast = { open: true, id: toastTimer.seq, message: text, type };
+  if (toastTimer.handle) clearTimeout(toastTimer.handle);
+  toastTimer.handle = setTimeout(() => {
+    state.toast = { ...state.toast, open: false };
+  }, duration);
+}
+
+function dismissToast() {
+  if (toastTimer.handle) clearTimeout(toastTimer.handle);
+  toastTimer.handle = null;
+  state.toast = { ...state.toast, open: false };
+}
+
+/* ---------------- 登录（由后端转发门户，前端只处理令牌） ---------------- */
+
+function openLogin(message = "") {
   state.auth.view = "login";
+  if (message) state.auth.error = message;
 }
 
 function closeLogin() {
+  // 强制登录：门户启用且未登录时，任何入口都不允许回到工作台（后端会 401）
+  if (state.auth.portal && !state.auth.user) return;
   state.auth.view = "workspace";
+  state.auth.error = "";
 }
 
 async function refreshCapabilities() {
@@ -1003,22 +1044,66 @@ async function refreshCapabilities() {
     await fetchCapabilities();
   } catch (error) {
     setStatus(() => error.message || t("capabilityFailed"), "error");
+    showToast(error.message || t("capabilityFailed"), "error");
   }
 }
 
-function signIn(username, { remember = true } = {}) {
-  const name = String(username || "").trim() || t("auth.guest");
-  state.auth.user = { username: name };
-  writeSession(state.auth.user, { remember });
-  state.auth.view = "workspace";
-  setStatus(() => t("login.success"), "success");
-  return state.auth.user;
+async function submitLogin(username, password, { remember = true } = {}) {
+  if (state.auth.pending) return null;
+  state.auth.pending = true;
+  state.auth.error = "";
+  try {
+    const result = await loginRequest(username, password);
+    const token = result.access_token;
+    setAuthToken(token);
+
+    let user = result.user || null;
+    if (!user || !user.username) {
+      try {
+        const me = await fetchMe();
+        if (me?.user) user = me.user;
+      } catch {
+        // 拿不到身份不影响登录本身
+      }
+    }
+    if (!user || !user.username) user = { username: String(username || "").trim() };
+
+    state.auth.token = token;
+    state.auth.user = user;
+    state.auth.remember = remember;
+    writeSession({ token, user }, { remember });
+    state.auth.view = "workspace";
+    setStatus(() => t("login.success"), "success");
+    await refreshCapabilities();
+    return user;
+  } catch (error) {
+    state.auth.error = error?.message || t("login.errorDefault");
+    showToast(state.auth.error, "error");
+    return null;
+  } finally {
+    state.auth.pending = false;
+  }
 }
 
-function signOut() {
+/** 任何接口返回 401 时调用：清空本地令牌并回到登录页。 */
+function handleUnauthorized() {
+  state.auth.token = "";
   state.auth.user = null;
   writeSession(null);
-  state.auth.view = "workspace";
+  if (state.auth.portal) {
+    state.auth.view = "login";
+    state.auth.error = t("login.expired");
+    showToast(t("login.expired"), "error");
+  }
+}
+
+async function signOut() {
+  await logoutRequest();
+  state.auth.token = "";
+  state.auth.user = null;
+  state.auth.error = "";
+  writeSession(null);
+  state.auth.view = state.auth.portal ? "login" : "workspace";
   setStatus(() => t("status.ready"));
 }
 
@@ -1048,11 +1133,53 @@ async function initialize() {
   document.documentElement.lang = language.value;
   setMouseState("upload");
   setWorkflowStep("select");
+  setUnauthorizedHandler(handleUnauthorized);
+
+  // 1) 后端是否启用门户登录
+  //    失败时「失败关闭」：宁可停在登录页并提示，也不放行进未登录的工作台。
+  try {
+    const config = await fetchAuthConfig();
+    state.auth.portal = Boolean(config.portal);
+    state.auth.portalUrl = config.portalUrl || "";
+  } catch {
+    state.auth.portal = true;
+    state.auth.bootError = t("login.backendUnavailable");
+    showToast(state.auth.bootError, "error", { duration: 5000 });
+  }
+
+  // 2) 有本地令牌则校验一次（失效就清掉）
+  if (state.auth.token) {
+    try {
+      const me = await fetchMe();
+      if (me?.user) {
+        state.auth.user = me.user;
+      } else if (me?.sharedToken) {
+        // 通过 ?token= 共享令牌进入：没有门户身份，但凭据有效
+        state.auth.user = { username: t("auth.sharedToken") };
+      }
+    } catch {
+      setAuthToken("");
+      state.auth.token = "";
+      state.auth.user = null;
+      writeSession(null);
+    }
+  }
+
+  state.auth.ready = true;
+
+  // 3) 门户启用且未登录 → 强制停在登录页（不渲染工作台）
+  if (state.auth.portal && !state.auth.user) {
+    state.auth.view = "login";
+    if (state.auth.bootError) state.auth.error = state.auth.bootError;
+    return;
+  }
+
   try {
     await fetchCapabilities();
   } catch (error) {
     setMouseState("error");
     setStatus(() => error.message, "error");
+    showToast(error.message || t("capabilityFailed"), "error");
   }
 }
 
@@ -1107,7 +1234,7 @@ export function useApp() {
     refreshCapabilities,
     openLogin,
     closeLogin,
-    signIn,
+    submitLogin,
     signOut,
     acceptFiles,
     clearFiles,
@@ -1123,6 +1250,7 @@ export function useApp() {
     closePreview,
     setLanguage,
     setThemePreference,
-    toggleSponsor: (value) => { state.sponsorOpen = value === undefined ? !state.sponsorOpen : value; }
+    showToast,
+    dismissToast
   };
 }

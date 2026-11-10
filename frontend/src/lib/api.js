@@ -1,9 +1,12 @@
-import { t, language } from "../i18n/index.js";
+import { language, t } from "../i18n/index.js";
 
 const TOKEN_STORAGE_KEY = "flyingmouse.token.v1";
 const API_BASE_STORAGE_KEY = "flyingmouse.apiBase.v1";
+
 let authToken = "";
 let apiBase = "";
+let portalMode = false;
+let unauthorizedHandler = null;
 
 function readEnvApiBase() {
   try {
@@ -25,7 +28,7 @@ function normalizeBase(value) {
  *   2. 之前保存过的地址（localStorage）
  *   3. 构建期注入的 VITE_API_BASE
  *   4. 留空 = 同源（单进程部署，默认）
- * 同时读取 ?token= 并移出地址栏。
+ * 同时读取 ?token=（共享令牌）并移出地址栏。
  */
 export function initClientConfig() {
   let token = "";
@@ -47,7 +50,8 @@ export function initClientConfig() {
     // 地址解析或 storage 不可用时按同源、无令牌处理。
     apiBase = normalizeBase(readEnvApiBase());
   }
-  authToken = token;
+  // 不要用空值覆盖已经恢复的登录令牌（store 在模块加载时就恢复了门户 token）
+  if (token) authToken = token;
   try {
     if (token) sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
     if (fromQuery) localStorage.setItem(API_BASE_STORAGE_KEY, apiBase);
@@ -62,6 +66,25 @@ export function apiUrl(pathname) {
   if (!pathname) return pathname;
   if (/^https?:\/\//i.test(pathname)) return pathname;
   return `${apiBase}${pathname}`;
+}
+
+/* ---------------- 令牌 ---------------- */
+
+export function getAuthToken() {
+  return authToken;
+}
+
+export function setAuthToken(value) {
+  authToken = String(value || "");
+}
+
+export function isPortalEnabled() {
+  return portalMode;
+}
+
+/** 统一处理 401：清空令牌并通知上层回到登录页。 */
+export function setUnauthorizedHandler(handler) {
+  unauthorizedHandler = handler;
 }
 
 // <img>/<iframe>/<a download> 无法附加请求头，令牌只能放进查询参数。
@@ -82,23 +105,62 @@ function authHeaders(extra = {}) {
   return authToken ? { ...extra, Authorization: `Bearer ${authToken}` } : extra;
 }
 
-// crypto.randomUUID 只在安全上下文（HTTPS / localhost）可用；
-// 内网通过 http://192.168.x.x 打开时它是 undefined，这里用 getRandomValues 兜底。
-function randomId() {
-  const webCrypto = globalThis.crypto;
-  if (typeof webCrypto?.randomUUID === "function") return webCrypto.randomUUID();
-  if (typeof webCrypto?.getRandomValues === "function") {
-    const bytes = webCrypto.getRandomValues(new Uint8Array(16));
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+/** 带鉴权的 fetch：命中 401 时清令牌并触发回调。 */
+export async function authFetch(pathname, options = {}) {
+  const response = await fetch(apiUrl(pathname), {
+    ...options,
+    headers: authHeaders(options.headers)
+  });
+  if (response.status === 401) {
+    authToken = "";
+    unauthorizedHandler?.();
   }
-  // 极端兜底：仅用于本地进度关联，不参与任何安全判断。
-  const stamp = Date.now().toString(16).padStart(12, "0");
-  const tail = Math.random().toString(16).slice(2, 14).padEnd(12, "0");
-  return `${stamp.slice(0, 8)}-${stamp.slice(8, 12)}-4${tail.slice(0, 3)}-a${tail.slice(3, 6)}-${tail.slice(6, 18).padEnd(12, "0")}`;
+  return response;
 }
+
+/* ---------------- 门户登录 ---------------- */
+
+/** 公开接口：判断后端是否启用了门户登录。 */
+export async function fetchAuthConfig() {
+  const response = await fetch(apiUrl("/api/auth/config"), { cache: "no-store", headers: authHeaders() });
+  if (!response.ok) throw new Error(t("capabilityFailed"));
+  const body = await response.json();
+  portalMode = Boolean(body?.portal);
+  return { portal: portalMode, portalUrl: body?.portalUrl || "", sharedToken: Boolean(body?.sharedToken) };
+}
+
+/** 登录：{ username, password } -> { access_token, expires_in, user } */
+export async function loginRequest(username, password) {
+  const response = await fetch(apiUrl("/api/auth/login"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password })
+  });
+  const body = await parseResponse(response);
+  if (!response.ok) throw responseError(body, response.status);
+  if (!body?.access_token) {
+    const error = new Error(t("login.errorDefault"));
+    error.errorCode = "LOGIN_FAILED";
+    throw error;
+  }
+  return body;
+}
+
+export async function fetchMe() {
+  const response = await authFetch("/api/auth/me", { cache: "no-store" });
+  if (!response.ok) throw responseError(await parseResponse(response), response.status);
+  return response.json();
+}
+
+export async function logoutRequest() {
+  try {
+    await authFetch("/api/auth/logout", { method: "POST" });
+  } catch {
+    // 登出失败不影响本地清理
+  }
+}
+
+/* ---------------- 其余 API ---------------- */
 
 export async function parseResponse(response) {
   const text = await response.text();
@@ -131,15 +193,15 @@ export function localizedWarnings(result) {
 }
 
 export async function fetchCapabilities() {
-  const response = await fetch(apiUrl("/api/capabilities"), { cache: "no-store", headers: authHeaders() });
+  const response = await authFetch("/api/capabilities", { cache: "no-store" });
   if (!response.ok) throw new Error(t("capabilityFailed"));
   return response.json();
 }
 
 export async function fetchTargets(extension) {
-  const response = await fetch(apiUrl("/api/targets"), {
+  const response = await authFetch("/api/targets", {
     method: "POST",
-    headers: authHeaders({ "Content-Type": "application/json" }),
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ extension })
   });
   if (!response.ok) throw new Error(t("capabilityFailed"));
@@ -157,7 +219,11 @@ export async function postWithProgress(url, form, { onSnapshot, onStart } = {}) 
 
   const poll = async () => {
     try {
-      const response = await fetch(apiUrl(`/api/conversion-progress/${id}`), { cache: "no-store", signal: controller.signal, headers: authHeaders() });
+      const response = await fetch(apiUrl(`/api/conversion-progress/${id}`), {
+        cache: "no-store",
+        signal: controller.signal,
+        headers: authHeaders()
+      });
       if (response.ok && !closed) {
         const snapshot = await response.json();
         if (!closed && snapshot?.id === id && onSnapshot) onSnapshot(snapshot);
@@ -178,6 +244,10 @@ export async function postWithProgress(url, form, { onSnapshot, onStart } = {}) 
     });
     void poll();
     const response = await requestPromise;
+    if (response.status === 401) {
+      authToken = "";
+      unauthorizedHandler?.();
+    }
     const result = await parseResponse(response);
     if (!response.ok) throw responseError(result, response.status);
     return result;
@@ -196,4 +266,20 @@ export function releaseResultIds(ids) {
       body: JSON.stringify({ ids: ids.slice(index, index + 1000) })
     }).catch(() => {});
   }
+}
+
+// crypto.randomUUID 只在安全上下文可用；内网 http://192.168.x.x 下需要兜底。
+function randomId() {
+  const webCrypto = globalThis.crypto;
+  if (typeof webCrypto?.randomUUID === "function") return webCrypto.randomUUID();
+  if (typeof webCrypto?.getRandomValues === "function") {
+    const bytes = webCrypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+  const stamp = Date.now().toString(16).padStart(12, "0");
+  const tail = Math.random().toString(16).slice(2, 14).padEnd(12, "0");
+  return `${stamp.slice(0, 8)}-${stamp.slice(8, 12)}-4${tail.slice(0, 3)}-a${tail.slice(3, 6)}-${tail.slice(6, 18).padEnd(12, "0")}`;
 }

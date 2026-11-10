@@ -9,8 +9,9 @@ import FormatMatrix from "./components/FormatMatrix.vue";
 import StepsBand from "./components/StepsBand.vue";
 import SiteFooter from "./components/SiteFooter.vue";
 import PreviewDrawer from "./components/PreviewDrawer.vue";
-import SponsorWidget from "./components/SponsorWidget.vue";
+import ToastHost from "./components/ToastHost.vue";
 import LoginView from "./components/LoginView.vue";
+import BootScreen from "./components/BootScreen.vue";
 
 const app = useApp();
 const { state, t } = app;
@@ -21,7 +22,10 @@ onMounted(() => {
 </script>
 
 <template>
-  <LoginView v-if="state.auth.view === 'login'" />
+  <!-- 强制登录：鉴权状态未知时先显示检查页，绝不提前渲染工作台 -->
+  <ToastHost />
+  <BootScreen v-if="!state.auth.ready" />
+  <LoginView v-else-if="state.auth.view === 'login'" />
 
   <template v-else>
     <SiteHeader />
@@ -66,6 +70,5 @@ onMounted(() => {
 
     <SiteFooter />
     <PreviewDrawer />
-    <SponsorWidget />
   </template>
 </template>
