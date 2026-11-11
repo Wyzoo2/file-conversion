@@ -1627,7 +1627,10 @@ async function startServer(port = DEFAULT_PORT, options = {}) {
   const lockPath = options.lockPath || defaultLockPath();
 
   // 对非回环地址开放时默认必须带令牌；显式声明 FLYINGMOUSE_ALLOW_INSECURE_REMOTE=1 才免鉴权。
-  if (!isLoopbackHost(host) && !resolveAuthToken() && !allowsInsecureRemote()) {
+  // 门户 JWT 在每次请求时都会校验，这种部署对外监听是安全的，
+  // 不需要额外的共享令牌或 FLYINGMOUSE_ALLOW_INSECURE_REMOTE 开关。
+  const portalAuthActive = portalEnabled();
+  if (!isLoopbackHost(host) && !resolveAuthToken() && !portalAuthActive && !allowsInsecureRemote()) {
     const error = new Error(
       "监听地址不是本机回环地址，但未设置 FLYINGMOUSE_AUTH_TOKEN；为避免无认证对外提供服务，已拒绝启动。"
       + "确实要免鉴权开放（例如内网且已有网关鉴权），设置 FLYINGMOUSE_ALLOW_INSECURE_REMOTE=1。"
@@ -1723,7 +1726,9 @@ if (require.main === module) {
     if (lanUrls?.length) {
       console.log("LAN access (same network):");
       for (const item of lanUrls) console.log(`  ${item}`);
-      if (!resolveAuthToken()) {
+      if (portalEnabled()) {
+        console.log("Portal auth enabled: users must sign in with a portal account.");
+      } else if (!resolveAuthToken()) {
         console.log("No FLYINGMOUSE_AUTH_TOKEN set: anyone on this network can use it.");
       }
     }
