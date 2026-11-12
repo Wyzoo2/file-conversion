@@ -284,7 +284,12 @@ function targetsForExt(rawExt, tools) {
   }
 
   if (category === "zip") {
+    // 图片 zip -> PDF；含 Markdown 的 zip -> PDF/DOCX/HTML（见 markdown-package.js）
     targets.add("pdf");
+    if (tools.pandoc) {
+      targets.add("docx");
+      targets.add("html");
+    }
   }
 
   return [...targets].filter((target) => {

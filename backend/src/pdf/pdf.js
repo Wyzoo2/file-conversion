@@ -284,7 +284,31 @@ async function fillMissingPdfPageText(inputPath, pages, options = {}) {
         : await (options.recognizeImageResultWithWorker || recognizeImageResultWithWorker)(worker, rendered.outputPath,
           { ...pageOptions, includeGeometry: (page.rows || []).some(row => row.some(cell => String(cell).trim())) });
       const text = mergeOcrLineSpaces(result.text);
-      const geometricRows = mergeNativeOcrGeometry(page, result);
+      let geometricRows;
+      try {
+        geometricRows = mergeNativeOcrGeometry(page, result);
+      } catch (error) {
+        // 页面含插图但文字层完整（例如 Word 导出的带图 PDF）时，OCR 往往只能重复
+        // 识别已有文字，边界差几个像素就会被判为「无法对齐」。此时保留原生文字层
+        // 比整份转换失败更有用；纯扫描页（没有原生文字）仍然照常报错。
+        const hasNativeText = (page.rows || []).some(row => row.some(cell => String(cell).trim()));
+        if (error?.code !== "PDF_OCR_NATIVE_MERGE_UNVERIFIED" || !hasNativeText) throw error;
+        completed.set(page, {
+          ...page,
+          ocr: true,
+          ocrWarnings: [...(result.warnings || []), {
+            code: "PDF_OCR_NATIVE_TEXT_USED",
+            messages: {
+              zhCN: "该页含图片，OCR 结果与 PDF 自带文字层无法逐字对齐，已保留原生文字；图片里的文字不会重复导出。",
+              enUS: "This page has images and OCR could not be aligned with the embedded text layer; the native text was kept and OCR text was not merged."
+            }
+          }],
+          rows: page.rows
+        });
+        throwIfCanceled(options.signal);
+        reportConversionProgress({ stage: "recognizing", completed: completed.size, total: missing.length, unit: "pages" });
+        continue;
+      }
       if (geometricRows) {
         completed.set(page, { ...page, ocr: true, ocrWarnings: result.warnings || [], rows: geometricRows });
         throwIfCanceled(options.signal);

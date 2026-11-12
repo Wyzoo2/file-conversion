@@ -14,6 +14,7 @@ const { createTurndownService } = require("../text/text-conversion.js");
 const { OfficeEngineError, runLibreOffice } = require("./office-engine.js");
 const { createOfficeWorkspace } = require("./office-runtime.js");
 const { waitForOfficeReady } = require("./office-readiness.js");
+const { inlineLocalImages } = require("../core/html-inline.js");
 // 注意：htmlToText 从 text-docx.js 延迟 require（convertDocumentToText 内），
 // 避免与 text-docx.js 顶层 require 本模块形成循环依赖。
 const yazl = require("yazl");
@@ -196,7 +197,10 @@ async function repairZipCrcIfNeeded(inputPath, tempDir, originalExt) {
 function libreOfficeFilterFor(target) {
   const filters = {
     txt: "txt:Text",
-    csv: "csv:Text - txt - csv (StarCalc)"
+    csv: "csv:Text - txt - csv (StarCalc)",
+    // Writer/Web 文档（HTML 导入）导出 docx 时按扩展名找不到导出过滤器，
+    // 必须显式指定过滤器名，否则报 "no export filter for input.docx"。
+    docx: "docx:MS Word 2007 XML"
   };
   return filters[target] || target;
 }
@@ -269,7 +273,15 @@ async function convertWithLibreOffice(inputPath, outputPath, originalName, targe
         reason: "no-output-file"
       });
     }
-    await fsp.copyFile(convertedPath, outputPath);
+    if (targetExt === "html") {
+      // LibreOffice 的 html 导出把图片写成 html 同级的独立文件（都在 outDir 里），
+      // 只拷贝 html 会丢掉全部图片。这里把本地图片内联成 data URI，输出自包含单文件。
+      const html = await fsp.readFile(convertedPath, "utf8");
+      const inlined = await inlineLocalImages(html, path.dirname(convertedPath));
+      await fsp.writeFile(outputPath, inlined.html, "utf8");
+    } else {
+      await fsp.copyFile(convertedPath, outputPath);
+    }
   } finally {
     const current = await fsp.lstat(tempDir).catch(() => null);
     if (current?.isDirectory() && !current.isSymbolicLink()
@@ -667,6 +679,7 @@ module.exports = {
   convertWithLibreOffice,
   convertDocumentToMarkdown,
   convertDocumentToText,
+  inlineLocalImages,
   externalizeMarkdownImages,
   mammothHeadingStyleMap,
   headingLevelFromStyleName,

@@ -129,6 +129,7 @@ async function listZipEntries(zipPath) {
 module.exports = {
   zipFile,
   zipFiles,
+  writeZipArchive,
   collectDirectoryFiles,
   zipDirectory,
   openZipEntries,

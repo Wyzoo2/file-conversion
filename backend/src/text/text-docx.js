@@ -22,6 +22,7 @@ const { xmlToJson } = require("./xml-json.js");
 const { normalizeExt, escapeHtml } = require("../core/utils.js");
 const { convertWithLibreOffice } = require("../office/office-convert.js");
 const { convertMarkdownDocument } = require("./markdown-document.js");
+const { inlineLocalImages } = require("../core/html-inline.js");
 
 function htmlToText(html) {
   return html
@@ -260,7 +261,19 @@ async function convertText(inputPath, outputPath, inputExt, target, originalName
     if (source === "html") converted = htmlToText(raw);
     else if (source === "json") converted = validatedJsonText(raw);
   } else if (target === "html") {
-    if (source === "md") converted = markdownToHtml(raw);
+    if (source === "md") {
+      converted = markdownToHtml(raw);
+      // md 里的本地图片（来自 zip 包或同目录）内联成 data URI，避免输出引用不存在的文件
+      const inlined = await inlineLocalImages(converted, path.dirname(inputPath));
+      converted = inlined.html;
+      if (inlined.count) warnings.push({
+        code: "MARKDOWN_IMAGES_INLINED",
+        messages: {
+          zhCN: `已把 ${inlined.count} 张本地图片内联进 HTML。`,
+          enUS: `${inlined.count} local image(s) were inlined into the HTML.`
+        }
+      });
+    }
     else if (source === "html") converted = raw;
     else converted = `<!doctype html>
 <html lang="zh-CN">

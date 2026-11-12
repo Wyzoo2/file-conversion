@@ -523,12 +523,25 @@ npm run build        # 产出 dist/
 | GET | `/api/conversion-progress/:id` | 转换进度轮询 |
 | POST | `/api/downloads/release` | 释放临时产物 |
 | GET | `/downloads/:id` | 下载结果 |
-| GET | `/downloads/:id/asset/:name` | Markdown 外置图片 |
+| GET | `/downloads/:id/asset/:name` | Markdown 外置图片（仅在未打包 zip 时使用） |
 | GET | `/previews/:id` | 内联预览 |
 
 ```powershell
 curl.exe -F "file=@报告.docx" -F "targetFormat=pdf" http://127.0.0.1:5177/api/convert
 ```
+
+> **图片类产物的交付方式（2026-11-11 统一）**
+>
+> | 转换 | 产物 | 说明 |
+> |---|---|---|
+> | Office / EPUB / HTML → Markdown | 含图时 `名字.zip`，否则单个 `.md` | zip 内含 `名字.md` 与 `名字.assets/`，相对路径直接可用 |
+> | Office / 表格 → HTML | 单个自包含 `.html` | 图片内联为 `data:` URI，不产生同级图片文件 |
+> | PDF / 演示文稿 → HTML | 单个 `.html`（纯文本） | 只导出文字与表格，不含页面图片（已知限制） |
+> | PDF → PNG/JPG（多页）、PDF 拆分 | `.zip` | 每页图片命名带源文件名前缀 |
+> | 演示文稿 → PNG/JPG | `.zip` | 逐页图片 |
+> | EPUB → HTML | 单个自包含 `.html` | 图片内联为 `data:` URI |
+| **Markdown 包（zip：`.md` + 图片）→ PDF / DOCX / HTML** | 单个文件 | 把 md 与图片一起压缩上传；图片按 md 里的相对路径嵌入 PDF/DOCX，或内联进 HTML。zip 里没有 `.md` 时仍按「图片 zip → PDF」处理，转其他格式会明确报错 |
+> **Word/Office → Markdown 的图片处理**：转换时先把 docx 里内嵌的图片解码到 `<名字>.md.assets/`，md 引用改写为相对路径；如果文档含图片，**最终产物打成 `名字.zip`**（内含 `名字.md` 与 `名字.assets/image-N.ext`），下载和保存到 MinIO 的都是这个 zip，解压后图片相对路径直接可用。无图片时仍输出单个 `.md`。响应里会带 `MARKDOWN_IMAGES_PACKAGED` 警告说明打包了几张图。
 
 ## 运行形态
 

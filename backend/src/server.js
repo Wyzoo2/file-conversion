@@ -103,7 +103,7 @@ const {
 } = require("./core/utils.js");
 const { convertMedia, probeAudioTrack } = require("./media/media.js");
 const { convertSubtitle } = require("./media/subtitles.js");
-const { zipFiles, openZipEntries, readZipEntryToFile, listZipEntries } = require("./core/zip-util.js");
+const { zipFiles, writeZipArchive, openZipEntries, readZipEntryToFile, listZipEntries } = require("./core/zip-util.js");
 const {
   convertPdfDecrypt,
   assertPdfTableOcrQuality,
@@ -120,6 +120,7 @@ const {
   convertPresentationToHtml,
   convertZipImagesToPdf
 } = require("./pdf/pdf.js");
+const { extractMarkdownPackage } = require("./text/markdown-package.js");
 const {
   htmlToText,
   escapeXml,
@@ -140,7 +141,8 @@ const {
   findConvertedFile,
   convertWithLibreOffice,
   convertDocumentToMarkdown,
-  convertDocumentToText
+  convertDocumentToText,
+  externalizeMarkdownImages
 } = require("./office/office-convert.js");
 const {
   convertImage,
@@ -1360,7 +1362,25 @@ app.post("/api/convert", assertTrustedRequest, conversionProgress.begin, upload.
         });
       });
     } else if (category === "zip") {
-      await convertZipImagesToPdf(file.path, outputPath);
+      // zip 可能有两种内容：纯图片（转 PDF），或「Markdown + 图片」包（转 PDF/DOCX/HTML）。
+      const markdownPackage = await extractMarkdownPackage(file.path);
+      if (!markdownPackage) {
+        // 没有 Markdown 时只支持「图片 zip -> PDF」，否则产物与目标格式不符
+        if (requestedTarget !== "pdf") {
+          throw Object.assign(
+            new Error("这个 zip 里没有 Markdown 文件。zip 直接转换只支持两种内容：纯图片转 PDF，或把 .md 与图片一起打包后转 PDF/DOCX/HTML。"),
+            { code: "MARKDOWN_PACKAGE_MISSING" }
+          );
+        }
+        await convertZipImagesToPdf(file.path, outputPath);
+      } else {
+        try {
+          conversionResult = await withRequestCancellation(req, res, () =>
+            convertText(markdownPackage.markdownPath, outputPath, "md", requestedTarget, originalName));
+        } finally {
+          await fsp.rm(markdownPackage.dir, { recursive: true, force: true }).catch(() => {});
+        }
+      }
     } else if (category === "spreadsheet" && ["csv", "tsv"].includes(inputExt) && ["txt", "md", "json"].includes(requestedTarget)) {
       conversionResult = await convertText(file.path, outputPath, inputExt, requestedTarget, originalName);
     } else if (category === "spreadsheet" && ["csv", "tsv"].includes(inputExt) && ["epub", "xlsx", "html", "pdf"].includes(requestedTarget)) {
@@ -1411,38 +1431,85 @@ app.post("/api/convert", assertTrustedRequest, conversionProgress.begin, upload.
 
     reportConversionProgress({ stage: "validating" });
     await fsp.rm(file.path, { force: true }).catch(() => {});
-    const mimeType = mime.lookup(downloadName) || "application/octet-stream";
-    // md 转换产物若带图片外置目录（.assets/），随 downloads 一起注册，
-    // 保存时主进程按 assets 清单把图片拷到 md 同目录，保证相对引用可用。
+    let mimeType = mime.lookup(downloadName) || "application/octet-stream";
+    // md 转换产物若带图片外置目录（*.assets/），把 md 和图片一起打包成 zip，
+    // 否则用户只能拿到 md、图片链接全部失效（保存到 MinIO 也只存了 md）。
     let mdAssetsDir = null;
-    if (requestedTarget === "md" && category === "document") {
+    if (requestedTarget === "md") {
       mdAssetsDir = await findMarkdownAssetsDir(outputPath);
+      if (!mdAssetsDir) {
+        // 有些来源（EPUB、HTML）把图片直接写成 data URI，统一外置成
+        // <名字>.assets/ 后再按下面的逻辑打包，避免 md 出现超长 base64 单行。
+        const rawMarkdown = await fsp.readFile(outputPath, "utf8").catch(() => "");
+        if (/data:image\/[a-z0-9.+-]+;base64,/i.test(rawMarkdown)) {
+          const mdBaseName = path.basename(downloadName, path.extname(downloadName)) || "document";
+          const dir = `${outputPath}.assets`;
+          const externalized = await externalizeMarkdownImages(rawMarkdown, dir, `${mdBaseName}.assets`);
+          if (externalized.count) {
+            await fsp.writeFile(outputPath, externalized.markdown, "utf8");
+            mdAssetsDir = dir;
+          }
+        }
+      }
     }
-    const assets = mdAssetsDir ? await listDownloadAssets(mdAssetsDir, "") : null;
-    const previewSize = (await fsp.stat(outputPath)).size;
+    let assets = mdAssetsDir ? await listDownloadAssets(mdAssetsDir, "") : null;
+    let finalPath = outputPath;
+    let finalName = downloadName;
+    let packagedWarning = null;
+
+    if (assets && assets.length) {
+      const mdBase = path.basename(downloadName, path.extname(downloadName)) || "document";
+      const zipPath = `${outputPath.replace(/\.md$/i, "")}.zip`;
+      const entries = [{ inputPath: outputPath, archiveName: downloadName }];
+      for (const asset of assets) {
+        entries.push({
+          inputPath: path.join(mdAssetsDir, asset.name),
+          archiveName: `${mdBase}.assets/${asset.name}`
+        });
+      }
+      await writeZipArchive(entries, zipPath);
+      // zip 里已包含 md 与图片，原始的 md/assets 目录不再需要
+      await fsp.rm(mdAssetsDir, { recursive: true, force: true }).catch(() => {});
+      await fsp.rm(outputPath, { force: true }).catch(() => {});
+      finalPath = zipPath;
+      finalName = `${mdBase}.zip`;
+      mimeType = "application/zip";
+      mdAssetsDir = null;
+      assets = null;
+      packagedWarning = {
+        code: "MARKDOWN_IMAGES_PACKAGED",
+        messages: {
+          zhCN: `文档含 ${entries.length - 1} 张图片，已与 Markdown 一起打包为 zip；解压后图片相对路径直接可用。`,
+          enUS: `The document has ${entries.length - 1} image(s) packaged with the Markdown in a zip; relative image paths work after extracting.`
+        }
+      };
+    }
+
+    const previewSize = (await fsp.stat(finalPath)).size;
     // Finish every asynchronous output check before publication. A closed HTTP
     // response has no owner to receive/release a newly registered download.
     if (req.aborted || res.destroyed) throw cancellationError();
-    const registered = registerDownload(outputPath, downloadName, mimeType, { assetsDir: mdAssetsDir });
+    const registered = registerDownload(finalPath, finalName, mimeType, { assetsDir: mdAssetsDir });
     if (assets) registered.assets = assets.map(asset => ({ ...asset, url: registered.downloadUrl + asset.url }));
     const payload = {
       ok: true,
-      fileName: downloadName,
+      fileName: finalName,
       category,
       mimeType,
       ...registered,
       previewSize
     };
+    if (packagedWarning) payload.warnings = [packagedWarning];
     if (Array.isArray(conversionResult?.warnings) && conversionResult.warnings.length) {
-      payload.warnings = conversionResult.warnings;
+      payload.warnings = [...(payload.warnings || []), ...conversionResult.warnings];
     }
     if (experimentalInputSet.has(inputExt)) {
       payload.warnings = [...(payload.warnings || []), experimentalInputWarning(inputExt)];
     }
     logger.info(`Convert succeeded: "${originalName}" -> ${downloadName} (${requestedTarget})`);
     Object.assign(payload, await persistResult(req, {
-      filePath: outputPath,
-      name: downloadName,
+      filePath: finalPath,
+      name: finalName,
       mimeType,
       sourceName: originalName,
       sourceExt: inputExt,
